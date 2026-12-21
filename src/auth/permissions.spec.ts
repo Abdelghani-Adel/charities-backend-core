@@ -1,0 +1,103 @@
+import { effectivePermissions, type Permission } from './permissions.js';
+
+/**
+ * The permission matrix from documentations/02-roles-permissions.md, as far as
+ * the current catalogue goes. "grant" = admin holds it only with that set.
+ */
+const matrix: Array<
+  [
+    Permission,
+    {
+      super: boolean;
+      admin: boolean | 'grant';
+      owner: boolean;
+      employee: boolean;
+    },
+  ]
+> = [
+  [
+    'admins.manage',
+    { super: true, admin: false, owner: false, employee: false },
+  ],
+  [
+    'charities.manage',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'users.reset_password',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'charity.profile.manage',
+    { super: true, admin: 'grant', owner: true, employee: false },
+  ],
+  [
+    'charity.employees.manage',
+    { super: true, admin: 'grant', owner: true, employee: false },
+  ],
+  [
+    'audit.view',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'indigents.search',
+    { super: true, admin: true, owner: true, employee: true },
+  ],
+  [
+    'indigents.review',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'abuse.moderate',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'categories.manage',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+  [
+    'reports.view_all',
+    { super: true, admin: 'grant', owner: false, employee: false },
+  ],
+];
+
+describe('effectivePermissions', () => {
+  const none = effectivePermissions('admin', []);
+  const all = effectivePermissions('admin', [
+    'charities_manage',
+    'indigents_review',
+    'abuse_moderate',
+    'categories_manage',
+    'reports_view_all',
+    'users_reset_password',
+    'audit_view',
+  ]);
+
+  it.each(matrix)('%s follows the matrix', (permission, who) => {
+    expect(effectivePermissions('super_admin').has(permission)).toBe(who.super);
+    expect(effectivePermissions('charity_owner').has(permission)).toBe(
+      who.owner,
+    );
+    expect(effectivePermissions('charity_employee').has(permission)).toBe(
+      who.employee,
+    );
+    expect(none.has(permission)).toBe(who.admin === true);
+    expect(all.has(permission)).toBe(who.admin !== false);
+  });
+
+  it('gives charity profile and staff management only with charities.manage', () => {
+    const perms = effectivePermissions('admin', ['users_reset_password']);
+    expect(perms.has('charity.employees.manage')).toBe(false);
+    expect(
+      effectivePermissions('admin', ['charities_manage']).has(
+        'charity.employees.manage',
+      ),
+    ).toBe(true);
+  });
+
+  it('ignores admin grants for non-admin roles', () => {
+    expect(
+      effectivePermissions('charity_owner', ['audit_view']).has('audit.view'),
+    ).toBe(false);
+  });
+});

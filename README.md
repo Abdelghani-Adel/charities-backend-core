@@ -8,3 +8,29 @@ API for the Hurghada charities platform.
 - PostgreSQL with Prisma ORM
 
 The web front end lives in [web-app](https://github.com/Hurghada-Charities/web-app).
+
+## Local development
+
+Requires Node 22+, pnpm 10 and PostgreSQL 18 installed locally (user `postgres`). Docker Desktop is only needed for MinIO once file uploads land.
+
+```bash
+cp .env.example .env
+psql -U postgres -c "create database charities" -c "create database charities_test"
+docker compose up -d      # MinIO on :9000 (console :9001), only for file uploads
+pnpm install
+pnpm db:migrate           # apply Prisma migrations
+pnpm db:seed              # create the super admin account
+pnpm start:dev            # http://localhost:3000
+```
+
+Other scripts: `pnpm test` (unit), `pnpm test:e2e` (against `TEST_DATABASE_URL`, migrated automatically, never wiped), `pnpm lint`, `pnpm build`, `pnpm db:studio`.
+
+The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_ADMIN_PASSWORD` from `.env` and must change the password at first login.
+
+## How access works
+
+- Sign-in uses server-side sessions: an httpOnly `sid` cookie holding a random token whose SHA-256 is stored in `sessions`.
+- `AccessGuard` (global) checks the session, then a pending password change, then `@RequirePermission(...)`. Routes need `@Public()`, `@Authenticated()` or `@RequirePermission()`; anything else is denied.
+- Who holds which permission lives in one place: `src/auth/permissions.ts`. Who may act on which user lives in `src/auth/policies.ts`, with `charityScope(actor)` for charity-owned queries.
+- Every change records an audit entry through `AuditService.record(entry, tx)` inside the same transaction. The `audit_logs` table rejects UPDATE and DELETE.
+- Errors always come back as `{ statusCode, code, message, details? }`; codes are listed in `src/common/errors/app-error.ts`.
