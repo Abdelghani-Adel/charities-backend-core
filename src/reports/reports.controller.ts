@@ -6,6 +6,7 @@ import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import { periodFields } from '../common/period.js';
+import { FundraisingService } from '../fundraising/fundraising.service.js';
 import { FiguresService } from './figures.service.js';
 
 const reportSchema = z.object({
@@ -18,6 +19,7 @@ export class ReportsController {
   constructor(
     private readonly aid: AidService,
     private readonly abuse: AbuseService,
+    private readonly fundraising: FundraisingService,
     private readonly figures: FiguresService,
   ) {}
 
@@ -32,11 +34,12 @@ export class ReportsController {
     @Param('id', { schema: idParam }) id: string,
     @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
   ) {
-    const [aid, reports] = await Promise.all([
+    const [aid, reports, cases] = await Promise.all([
       this.aid.received(actor, id, query),
       this.abuse.confirmedOn(actor, id, query),
+      this.fundraising.ofPerson(id, query),
     ]);
-    return { aid, reports };
+    return { aid, reports, cases };
   }
 
   /** aid.record is held by charity users only, so these two are about their own charity. */

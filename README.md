@@ -59,6 +59,13 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - A report confirmed by mistake is withdrawn (`POST /api/abuse-reports/:id/withdraw`): it becomes rejected, so other charities no longer see it, and the flag goes unless another confirmed report is left. `POST /api/indigents/:id/clear-flag` takes only the flag off and leaves the reports. Both need `abuse.moderate` and a reason.
 - Other charities see which charity reported, but not which employee, nor the reviewer's note.
 
+## Fundraising cases
+
+- An owner opens a case for a person with `POST /api/fundraising` (`src/fundraising`, `fundraising.manage`). Every charity and admin sees every case, and all of them may record a contribution (`fundraising.contribute`). Only amounts are kept; no money passes through the platform.
+- A contribution is from the user's own charity or from an outside donor, whose name is optional. One recorded by mistake is cancelled with a reason by the side that recorded it; it stays in the list but counts in no total.
+- The status follows the total: `funded` from the target up, `open` below it, also after a cancelled contribution or a changed target. A funded case still takes contributions.
+- The owner of the charity that opened the case may change it, and ends it as `closed` or `cancelled` with a note that everyone sees. An ended case cannot be changed.
+
 ## Charity's report and dashboards
 
 `src/reports/figures.service.ts` does the counting, and cancelled aid never counts.
@@ -69,7 +76,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 
 ## Person's report
 
-`GET /api/indigents/:id/report` (`src/reports`) returns the aid the actor may see and the confirmed abuse reports, by period and category, for the page that is printed. It is the one list that is not paged.
+`GET /api/indigents/:id/report` (`src/reports`) returns the aid the actor may see, the confirmed abuse reports and the fundraising cases that were not cancelled, by period and category, for the page that is printed. It is the one list that is not paged.
 
 ## Audit log
 

@@ -70,6 +70,8 @@ model User {
   cancelledAid       Aid[]             @relation("AidCanceller")
   submittedReports   AbuseReport[]     @relation("ReportSubmitter")
   reviewedReports    AbuseReport[]     @relation("ReportReviewer")
+  fundraisingCases   FundraisingCase[]
+  contributions      Contribution[]
 
   @@index([charityId])
   @@map("users")
@@ -113,18 +115,18 @@ enum CharityStatus {
 }
 
 model Charity {
-  id                String        @id @default(uuid()) @db.Uuid
-  nameAr            String        @map("name_ar")
-  nameEn            String?       @map("name_en")
-  licenseNumber     String        @unique @map("license_number")
-  districtId        String?       @map("district_id") @db.Uuid
-  address           String?
-  phone             String?
-  email             String?
-  status            CharityStatus @default(active)
-  createdById       String?       @map("created_by") @db.Uuid
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id            String        @id @default(uuid()) @db.Uuid
+  nameAr        String        @map("name_ar")
+  nameEn        String?       @map("name_en")
+  licenseNumber String        @unique @map("license_number")
+  districtId    String?       @map("district_id") @db.Uuid
+  address       String?
+  phone         String?
+  email         String?
+  status        CharityStatus @default(active)
+  createdById   String?       @map("created_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   district         District?         @relation(fields: [districtId], references: [id])
   users            User[]            @relation("CharityUsers")
@@ -410,25 +412,34 @@ model FundraisingCase {
 
   indigent      Indigent       @relation(fields: [indigentId], references: [id])
   charity       Charity        @relation(fields: [charityId], references: [id])
+  createdBy     User           @relation(fields: [createdById], references: [id])
   contributions Contribution[]
 
+  @@index([indigentId])
+  @@index([charityId])
+  @@index([status, createdAt])
   @@map("fundraising_cases")
 }
 
 model Contribution {
-  id               String   @id @default(uuid()) @db.Uuid
-  caseId           String   @map("case_id") @db.Uuid
-  charityId        String?  @map("charity_id") @db.Uuid
-  sourceName       String?  @map("source_name")
-  amount           Decimal  @db.Decimal(12, 2)
-  contributionDate DateTime @map("contribution_date") @db.Date
+  id               String    @id @default(uuid()) @db.Uuid
+  caseId           String    @map("case_id") @db.Uuid
+  charityId        String?   @map("charity_id") @db.Uuid
+  sourceName       String?   @map("source_name")
+  amount           Decimal   @db.Decimal(12, 2)
+  contributionDate DateTime  @map("contribution_date") @db.Date
   notes            String?
-  recordedById     String   @map("recorded_by") @db.Uuid
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  recordedById     String    @map("recorded_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Set when it was recorded by mistake: it stays, but counts in no total
+  cancelledAt      DateTime? @map("cancelled_at") @db.Timestamptz
+  cancelReason     String?   @map("cancel_reason")
 
-  case    FundraisingCase @relation(fields: [caseId], references: [id])
-  charity Charity?        @relation(fields: [charityId], references: [id])
+  case       FundraisingCase @relation(fields: [caseId], references: [id])
+  charity    Charity?        @relation(fields: [charityId], references: [id])
+  recordedBy User            @relation(fields: [recordedById], references: [id])
 
+  @@index([caseId])
   @@map("contributions")
 }
 

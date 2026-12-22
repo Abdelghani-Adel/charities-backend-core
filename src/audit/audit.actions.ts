@@ -25,6 +25,14 @@ export const AUDIT_ACTIONS = {
     'indigent.flagged',
     'indigent.unflagged',
   ],
+  fundraising: [
+    'fundraising_case.created',
+    'fundraising_case.updated',
+    'fundraising_case.closed',
+    'fundraising_case.cancelled',
+    'contribution.recorded',
+    'contribution.cancelled',
+  ],
   charities: [
     'charity.created',
     'charity.updated',

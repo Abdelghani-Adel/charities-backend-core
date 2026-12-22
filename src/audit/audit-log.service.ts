@@ -39,6 +39,8 @@ export interface Named {
 export interface Subject extends Named {
   /** Set when it is about a registered person, to open their file */
   indigentId?: string;
+  /** Set when it is about a fundraising case, to open it */
+  caseId?: string;
 }
 
 /** Stored for tracing; the subject and the actor already say it in words. */
@@ -120,47 +122,63 @@ export class AuditLogService {
         row.entityId && types.includes(row.entityType) ? [row.entityId] : [],
       ),
     });
-    const [indigents, aid, requests, reports, users, ...named] =
-      await Promise.all([
-        this.prisma.indigent.findMany({
-          where: { id: idsOf('indigent') },
-          ...PERSON,
-        }),
-        this.prisma.aid.findMany({
-          where: { id: idsOf('aid'), AND: visibleAid(actor) },
-          select: { id: true, indigent: PERSON },
-        }),
-        can(actor, 'indigents.review')
-          ? this.prisma.indigentRequest.findMany({
-              where: {
-                id: idsOf('indigent_request', 'aid_request'),
-                OR: [{ aidId: null }, { aid: visibleAid(actor) }],
-              },
-              select: { id: true, indigent: PERSON, payload: true },
-            })
-          : [],
-        this.prisma.abuseReport.findMany({
-          where: { id: idsOf('abuse_report'), AND: visibleReports(actor) },
-          select: { id: true, indigent: PERSON },
-        }),
-        this.prisma.user.findMany({ where: { id: idsOf('user') }, ...PERSON }),
-        this.prisma.charity.findMany({
-          where: { id: idsOf('charity') },
-          select: NAMED,
-        }),
-        this.prisma.district.findMany({
-          where: { id: idsOf('district') },
-          select: NAMED,
-        }),
-        this.prisma.indigentType.findMany({
-          where: { id: idsOf('indigent_type') },
-          select: NAMED,
-        }),
-        this.prisma.aidCategory.findMany({
-          where: { id: idsOf('aid_category') },
-          select: NAMED,
-        }),
-      ]);
+    const [
+      indigents,
+      aid,
+      requests,
+      reports,
+      users,
+      cases,
+      contributions,
+      ...named
+    ] = await Promise.all([
+      this.prisma.indigent.findMany({
+        where: { id: idsOf('indigent') },
+        ...PERSON,
+      }),
+      this.prisma.aid.findMany({
+        where: { id: idsOf('aid'), AND: visibleAid(actor) },
+        select: { id: true, indigent: PERSON },
+      }),
+      can(actor, 'indigents.review')
+        ? this.prisma.indigentRequest.findMany({
+            where: {
+              id: idsOf('indigent_request', 'aid_request'),
+              OR: [{ aidId: null }, { aid: visibleAid(actor) }],
+            },
+            select: { id: true, indigent: PERSON, payload: true },
+          })
+        : [],
+      this.prisma.abuseReport.findMany({
+        where: { id: idsOf('abuse_report'), AND: visibleReports(actor) },
+        select: { id: true, indigent: PERSON },
+      }),
+      this.prisma.user.findMany({ where: { id: idsOf('user') }, ...PERSON }),
+      this.prisma.fundraisingCase.findMany({
+        where: { id: idsOf('fundraising_case') },
+        select: { id: true, title: true },
+      }),
+      this.prisma.contribution.findMany({
+        where: { id: idsOf('contribution') },
+        select: { id: true, case: { select: { id: true, title: true } } },
+      }),
+      this.prisma.charity.findMany({
+        where: { id: idsOf('charity') },
+        select: NAMED,
+      }),
+      this.prisma.district.findMany({
+        where: { id: idsOf('district') },
+        select: NAMED,
+      }),
+      this.prisma.indigentType.findMany({
+        where: { id: idsOf('indigent_type') },
+        select: NAMED,
+      }),
+      this.prisma.aidCategory.findMany({
+        where: { id: idsOf('aid_category') },
+        select: NAMED,
+      }),
+    ]);
 
     const plain = (name: string): Subject => ({ nameAr: name, nameEn: null });
     const person = (one: { id: string; fullName: string }): Subject => ({
@@ -178,6 +196,10 @@ export class AuditLogService {
         indigent ? person(indigent) : fullName ? plain(fullName) : null,
       );
     }
+    for (const { id, title } of cases)
+      byId.set(id, { ...plain(title), caseId: id });
+    for (const { id, case: one } of contributions)
+      byId.set(id, { ...plain(one.title), caseId: one.id });
     for (const one of users) byId.set(one.id, plain(one.fullName));
     for (const { id, ...names } of named.flat()) byId.set(id, names);
 

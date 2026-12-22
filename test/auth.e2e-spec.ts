@@ -139,7 +139,11 @@ describe('Authentication (e2e)', () => {
       charity: null,
       mustChangePassword: false,
     });
-    expect(body.permissions).toEqual(['audit.view', 'indigents.search']);
+    expect(body.permissions).toEqual([
+      'audit.view',
+      'fundraising.contribute',
+      'indigents.search',
+    ]);
   });
 
   describe('password change', () => {

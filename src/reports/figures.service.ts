@@ -77,25 +77,27 @@ export class FiguresService {
 
   async charityDashboard(actor: Actor) {
     const own = ownAid(actor);
-    const [people, aidThisMonth, latestAid, requests] = await Promise.all([
-      this.prisma.indigent.count({ where: { aid: { some: own } } }),
-      this.prisma.aid.count({ where: { ...own, aidDate: thisMonth() } }),
-      this.prisma.aid.findMany({
-        where: own,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        take: LATEST,
-        select: {
-          id: true,
-          createdAt: true,
-          amount: true,
-          visibility: true,
-          category: { select: NAMED },
-          indigent: { select: { id: true, fullName: true } },
-          recordedBy: { select: { fullName: true } },
-        },
-      }),
-      this.requests.overview(actor, LATEST),
-    ]);
+    const [people, aidThisMonth, latestAid, requests, openCases] =
+      await Promise.all([
+        this.prisma.indigent.count({ where: { aid: { some: own } } }),
+        this.prisma.aid.count({ where: { ...own, aidDate: thisMonth() } }),
+        this.prisma.aid.findMany({
+          where: own,
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: LATEST,
+          select: {
+            id: true,
+            createdAt: true,
+            amount: true,
+            visibility: true,
+            category: { select: NAMED },
+            indigent: { select: { id: true, fullName: true } },
+            recordedBy: { select: { fullName: true } },
+          },
+        }),
+        this.requests.overview(actor, LATEST),
+        this.prisma.fundraisingCase.count({ where: { status: 'open' } }),
+      ]);
     return {
       people,
       aidThisMonth,
@@ -105,6 +107,8 @@ export class FiguresService {
         recordedBy: recordedBy.fullName,
       })),
       requests,
+      /** Of every charity, since all of them may contribute */
+      openCases,
     };
   }
 

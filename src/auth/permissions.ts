@@ -20,6 +20,10 @@ export const PERMISSIONS = [
   /** Charity users only, too */
   'abuse.report',
   'abuse.moderate',
+  /** Opens, changes and closes the cases of the user's own charity */
+  'fundraising.manage',
+  /** Records what anyone gave to a case */
+  'fundraising.contribute',
   /** Areas, indigent types and aid categories */
   'lists.manage',
   'reports.view_all',
@@ -51,6 +55,8 @@ const CHARITY_OWNER: Permission[] = [
   'indigents.search',
   'aid.record',
   'abuse.report',
+  'fundraising.manage',
+  'fundraising.contribute',
   'charity.profile.manage',
   'charity.employees.manage',
   // Employees of their own charity only: canActOnUser
@@ -60,10 +66,15 @@ const CHARITY_EMPLOYEE: Permission[] = [
   'indigents.search',
   'aid.record',
   'abuse.report',
+  'fundraising.contribute',
 ];
 /** What only charities do */
-const CHARITY_ONLY: Permission[] = ['aid.record', 'abuse.report'];
-const ADMIN_BASE: Permission[] = ['indigents.search'];
+const CHARITY_ONLY: Permission[] = [
+  'aid.record',
+  'abuse.report',
+  'fundraising.manage',
+];
+const ADMIN_BASE: Permission[] = ['indigents.search', 'fundraising.contribute'];
 
 /** Everything a user may do, from their role and (for admins) the sets granted to them. */
 export function effectivePermissions(

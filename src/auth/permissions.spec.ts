@@ -58,6 +58,14 @@ const matrix: Array<
     { super: true, admin: 'grant', owner: false, employee: false },
   ],
   [
+    'fundraising.manage',
+    { super: false, admin: false, owner: true, employee: false },
+  ],
+  [
+    'fundraising.contribute',
+    { super: true, admin: true, owner: true, employee: true },
+  ],
+  [
     'lists.manage',
     { super: true, admin: 'grant', owner: false, employee: false },
   ],
