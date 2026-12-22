@@ -69,8 +69,9 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 ## Notifications
 
 - `NotificationsService.send` (`src/notifications`) saves one row per person inside the transaction of the change itself. Only the kind of news and the id of what it is about are stored; names are read when shown, under the same rules as the screens, and the web app writes the text.
-- A decided request or abuse report goes to whoever sent it and the owners of their charity. A confirmed report also goes to charities that gave the person aid, and is taken back from everyone if the confirmation is undone. A new case goes to every other charity, and a funded one to its owners.
-- The web app asks `GET /api/notifications/unread-count` every minute. The route is marked `@NotActivity()`, so it does not keep an idle session alive. For admins it counts what waits for their decision.
+- A decided request or abuse report goes to whoever sent it and the owners of their charity. A confirmed report also goes to charities that gave the person aid, and is taken back from everyone if the confirmation is undone. A new case goes to every other charity and all admins, and a funded one to its owners and all admins.
+- Admins who can decide it hear of each request or abuse report that is sent. Once one of them decides, it counts as read for the others.
+- The web app asks `GET /api/notifications/unread-count` every minute. The route is marked `@NotActivity()`, so it does not keep an idle session alive.
 
 ## Charity's report and dashboards
 

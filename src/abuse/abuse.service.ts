@@ -8,6 +8,7 @@ import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AbuseReportStatus } from '../generated/prisma/enums.js';
 import {
+  adminsWith,
   NotificationsService,
   senderAndOwners,
 } from '../notifications/notifications.service.js';
@@ -72,6 +73,13 @@ export class AbuseService {
           entityId: id,
           after: input,
         },
+        tx,
+      );
+      await this.notifications.send(
+        actor,
+        'report_submitted',
+        id,
+        adminsWith('abuse_moderate'),
         tx,
       );
       return { id };
@@ -249,6 +257,7 @@ export class AbuseService {
       },
       tx,
     );
+    await this.notifications.settle(id, tx);
     const sender = senderAndOwners(report);
     await this.notifications.send(
       actor,

@@ -6,6 +6,7 @@ import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
   AbuseReportStatus,
+  AdminPermissionKey,
   IndigentRequestStatus,
   IndigentRequestType,
 } from '../generated/prisma/enums.js';
@@ -14,9 +15,12 @@ import type { NotificationList } from './notifications.schemas.js';
 
 /** What each kind of news is about. A new one also needs a text in the web app (`notifications.text`). */
 const ENTITY = {
+  request_submitted: 'indigent_request',
+  request_resubmitted: 'indigent_request',
   request_approved: 'indigent_request',
   request_rejected: 'indigent_request',
   request_returned: 'indigent_request',
+  report_submitted: 'abuse_report',
   report_confirmed: 'abuse_report',
   report_rejected: 'abuse_report',
   /** A confirmation was undone */
@@ -25,6 +29,13 @@ const ENTITY = {
   case_funded: 'fundraising_case',
 } as const;
 export type NotificationType = keyof typeof ENTITY;
+
+/** What waits for an admin to decide. */
+const WORK: NotificationType[] = [
+  'request_submitted',
+  'request_resubmitted',
+  'report_submitted',
+];
 
 /** The status that a decision left behind, for as long as nothing else was decided. */
 const DECIDED: Partial<
@@ -67,10 +78,22 @@ export const senderAndOwners = (row: {
 export const ownersOf = (charityId: string) =>
   ({ charityId, role: 'charity_owner' }) satisfies Prisma.UserWhereInput;
 
-/**
- * News for charity users, shown in the web app only (FR-H3). Admins get none:
- * their bell counts what waits for them to decide.
- */
+/** The super admin, and the admins who hold all of the given permissions. */
+export const adminsWith = (
+  ...grants: AdminPermissionKey[]
+): Prisma.UserWhereInput => ({
+  OR: [
+    { role: 'super_admin' },
+    {
+      role: 'admin',
+      AND: grants.map((permission) => ({
+        permissions: { some: { permission } },
+      })),
+    },
+  ],
+});
+
+/** News for charity users and admins, shown in the web app only (FR-H3). */
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -87,7 +110,6 @@ export class NotificationsService {
       where: {
         AND: to,
         isActive: true,
-        charityId: { not: null },
         // Nobody needs news of what they just did
         id: { not: actor.id },
       },
@@ -110,25 +132,22 @@ export class NotificationsService {
     });
   }
 
+  /**
+   * For work that someone has done: it is no longer news to the others who
+   * could have. They keep it, as read.
+   */
+  async settle(entityId: string, tx: Tx) {
+    await tx.notification.updateMany({
+      where: { entityId, type: { in: WORK }, isRead: false },
+      data: { isRead: true },
+    });
+  }
+
   /** The number on the bell. */
-  async count(actor: Actor) {
-    if (isCharityRole(actor.role))
-      return this.prisma.notification.count({
-        where: { userId: actor.id, isRead: false },
-      });
-    const [requests, reports] = await Promise.all([
-      can(actor, 'indigents.review')
-        ? this.prisma.indigentRequest.count({
-            where: { AND: visibleRequests(actor), status: 'pending' },
-          })
-        : 0,
-      can(actor, 'abuse.moderate')
-        ? this.prisma.abuseReport.count({
-            where: { AND: visibleReports(actor), status: 'pending' },
-          })
-        : 0,
-    ]);
-    return requests + reports;
+  count(actor: Actor) {
+    return this.prisma.notification.count({
+      where: { userId: actor.id, isRead: false },
+    });
   }
 
   async list(actor: Actor, { status, page }: NotificationList) {
@@ -185,15 +204,22 @@ export class NotificationsService {
         .filter((row) => ENTITY[row.type as NotificationType] === entity)
         .map((row) => row.entityId),
     });
+    // An admin may have lost the permission since
+    const reviews = isCharityRole(actor.role) || can(actor, 'indigents.review');
     const [requests, reports, cases] = await Promise.all([
       this.prisma.indigentRequest.findMany({
-        where: { AND: visibleRequests(actor), id: ids('indigent_request') },
+        where: {
+          AND: visibleRequests(actor),
+          id: reviews ? ids('indigent_request') : { in: [] },
+        },
         select: {
           id: true,
           type: true,
           status: true,
           reviewNote: true,
           payload: true,
+          charityId: true,
+          charity: CHARITY,
           indigent: { select: { id: true, fullName: true } },
         },
       }),
@@ -204,6 +230,7 @@ export class NotificationsService {
           status: true,
           reviewNote: true,
           charityId: true,
+          charity: CHARITY,
           indigent: { select: { id: true, fullName: true } },
         },
       }),
@@ -228,8 +255,8 @@ export class NotificationsService {
             : (row.indigent?.fullName ?? ''),
         indigentId: row.indigent?.id ?? null,
         requestType: row.type,
-        own: true,
-        charity: null,
+        own: row.charityId === actor.charityId,
+        charity: row.charity,
         status: row.status,
         note: row.reviewNote,
       });
@@ -240,7 +267,7 @@ export class NotificationsService {
         indigentId: row.indigent.id,
         requestType: null,
         own,
-        charity: null,
+        charity: row.charity,
         status: row.status,
         // The reviewer writes to the charity that reported
         note: own ? row.reviewNote : null,

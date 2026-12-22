@@ -9,6 +9,7 @@ import { instantRange, type Period } from '../common/period.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { FundraisingCaseStatus } from '../generated/prisma/enums.js';
 import {
+  adminsWith,
   NotificationsService,
   ownersOf,
 } from '../notifications/notifications.service.js';
@@ -74,7 +75,7 @@ export class FundraisingService {
         actor,
         'case_opened',
         id,
-        { charityId: { not: charityId } },
+        { OR: [{ charityId: { not: charityId } }, adminsWith()] },
         tx,
       );
       return { id };
@@ -363,7 +364,7 @@ export class FundraisingService {
         actor,
         'case_funded',
         id,
-        ownersOf(row.charityId),
+        { OR: [ownersOf(row.charityId), adminsWith()] },
         tx,
       );
     return { before: { status: row.status }, after: { status } };

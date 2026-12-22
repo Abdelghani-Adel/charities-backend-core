@@ -212,6 +212,7 @@ describe('Notifications (e2e)', () => {
       201,
     );
     expect(await counts()).toEqual([0, 0, 0, 1, 1]);
+    expect((await latest('admin')).type).toBe('case_opened');
     expect(await latest('helper')).toMatchObject({
       type: 'case_opened',
       subject: { name: 'عملية قلب', charity: { nameAr: 'جمعية اختبار' } },
@@ -228,7 +229,8 @@ describe('Notifications (e2e)', () => {
     await give(40);
     await give(10);
     expect(await count('owner')).toBe(1);
-    expect((await latest('owner')).type).toBe('case_funded');
+    for (const who of ['owner', 'admin'] as const)
+      expect((await latest(who)).type).toBe('case_funded');
   });
 
   it('leaves out deactivated users', async () => {
@@ -263,14 +265,78 @@ describe('Notifications (e2e)', () => {
     expect(await counts()).toEqual([0, 2, 0, 0, 0]);
   });
 
-  it('counts for an admin what they can decide', async () => {
-    const before = await count('admin');
-    await editRequest();
-    await abuseReport();
-    expect(await count('admin')).toBe(before + 2);
-    const { username } = await createUser(t.prisma, { role: 'admin' });
-    users.admin.cookie = await login(t, username);
+  it('tells admins who can decide of new work, until one of them does', async () => {
+    const second = await createUser(t.prisma, {
+      role: 'admin',
+      grants: ['indigents_review'],
+    });
+    const plain = await createUser(t.prisma, { role: 'admin' });
+    const unread = (userId: string) =>
+      t.prisma.notification.count({ where: { userId, isRead: false } });
+    const both = () => Promise.all([users.admin.id, second.id].map(unread));
+
+    const { id } = await post(
+      '/indigent-requests/edit',
+      'sender',
+      { indigentId, changes: { address: 'شارع النصر' }, reason: 'انتقل' },
+      201,
+    );
+    expect(await both()).toEqual([1, 1]);
+    expect(await latest('admin')).toMatchObject({
+      type: 'request_submitted',
+      entityId: id,
+      subject: { name: 'محمد عبد الله', charity: { nameAr: 'جمعية اختبار' } },
+    });
+    await post(`/indigent-requests/${id}/reject`, 'admin', { note: 'لا' });
+    expect(await both()).toEqual([0, 0]);
+
+    await post(
+      '/abuse-reports',
+      'sender',
+      { indigentId, type: 'other', description: 'وصف', incidentDate: null },
+      201,
+    );
+    expect(await both()).toEqual([1, 0]);
+    expect((await latest('admin')).type).toBe('report_submitted');
+    expect(await unread(plain.id)).toBe(0);
+  });
+
+  it('keeps requests about private aid from reviewers who may not know of it', async () => {
+    const all = await createUser(t.prisma, {
+      role: 'admin',
+      grants: ['indigents_review', 'reports_view_all'],
+    });
+    await aid({
+      charityId,
+      recordedById: users.sender.id,
+      createdAt: new Date('2026-01-01'),
+    });
+    const { id: aidId } = await t.prisma.aid.findFirstOrThrow({
+      where: { indigentId },
+    });
+    await post(
+      '/indigent-requests/aid',
+      'sender',
+      { aidId, type: 'aid_cancel', reason: 'خطأ' },
+      201,
+    );
     expect(await count('admin')).toBe(0);
+    expect(
+      await t.prisma.notification.count({ where: { userId: all.id } }),
+    ).toBe(1);
+  });
+
+  it('hides the subject once an admin loses the permission', async () => {
+    await post(
+      '/indigent-requests/edit',
+      'sender',
+      { indigentId, changes: { address: 'شارع النصر' }, reason: 'انتقل' },
+      201,
+    );
+    await t.prisma.adminPermission.deleteMany({
+      where: { userId: users.admin.id },
+    });
+    expect((await latest('admin')).subject).toBeNull();
   });
 
   it('does not keep an idle session alive by counting', async () => {

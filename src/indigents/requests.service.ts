@@ -12,6 +12,7 @@ import type {
 } from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
 import {
+  adminsWith,
   NotificationsService,
   type NotificationType,
   senderAndOwners,
@@ -240,7 +241,7 @@ export class RequestsService {
           reason,
         },
       });
-      await this.log('submitted', id, { ...payload, reason }, tx);
+      await this.sent(actor, 'submitted', id, { ...payload, reason }, tx);
       return { id };
     });
   }
@@ -262,7 +263,7 @@ export class RequestsService {
           changes,
           tx,
         );
-        await this.log('resubmitted', id, { ...payload, reason }, tx);
+        await this.sent(actor, 'resubmitted', id, { ...payload, reason }, tx);
         return {
           status: 'pending',
           payload,
@@ -321,7 +322,14 @@ export class RequestsService {
           reason,
         },
       });
-      await this.log('submitted', id, { aidId, ...payload, reason }, tx, type);
+      await this.sent(
+        actor,
+        'submitted',
+        id,
+        { aidId, ...payload, reason },
+        tx,
+        type,
+      );
       return { id };
     });
   }
@@ -334,7 +342,8 @@ export class RequestsService {
     await this.prisma.$transaction(async (tx) => {
       await this.move(own, 'changes_requested', tx, async ({ aidId }) => {
         const { payload } = await this.checkAid(actor, aidId!, input, tx);
-        await this.log(
+        await this.sent(
+          actor,
           'resubmitted',
           id,
           { aidId, ...payload, reason },
@@ -395,7 +404,7 @@ export class RequestsService {
           payload: input,
         },
       });
-      await this.log('submitted', id, input, tx);
+      await this.sent(actor, 'submitted', id, input, tx);
       return { id };
     });
   }
@@ -416,7 +425,7 @@ export class RequestsService {
           submittedAt: new Date(),
         };
       });
-      await this.log('resubmitted', id, input, tx);
+      await this.sent(actor, 'resubmitted', id, input, tx);
     });
   }
 
@@ -496,6 +505,7 @@ export class RequestsService {
       reviewedAt: new Date(),
     }));
     await this.log(status, id, { note }, tx, request.type);
+    await this.notifications.settle(id, tx);
     await this.notifications.send(
       actor,
       NEWS[status],
@@ -529,6 +539,32 @@ export class RequestsService {
     if (!count)
       throw AppError.conflict(`Request is not ${from}`, { field: 'request' });
     return current;
+  }
+
+  /** Records a request that now waits for a decision, and tells those who can take it. */
+  private async sent(
+    actor: Actor,
+    verb: 'submitted' | 'resubmitted',
+    id: string,
+    after: unknown,
+    tx: Tx,
+    type?: IndigentRequestType,
+  ) {
+    await this.log(verb, id, after, tx, type);
+    const { aid } = await tx.indigentRequest.findUniqueOrThrow({
+      where: { id },
+      select: { aid: { select: { visibility: true } } },
+    });
+    await this.notifications.send(
+      actor,
+      `request_${verb}`,
+      id,
+      // Not every reviewer may know of private aid (BR-3)
+      aid?.visibility === 'private'
+        ? adminsWith('indigents_review', 'reports_view_all')
+        : adminsWith('indigents_review'),
+      tx,
+    );
   }
 
   private log(
