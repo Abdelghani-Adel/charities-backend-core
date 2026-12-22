@@ -11,6 +11,7 @@ import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import {
+  clearFlagSchema,
   confirmSchema,
   type NewReport,
   newReportSchema,
@@ -72,5 +73,32 @@ export class AbuseController {
     @Body({ schema: rejectSchema }) body: { note: string },
   ) {
     await this.abuse.decide(actor, id, 'rejected', body.note);
+  }
+
+  /** For a report confirmed by mistake: it is hidden from other charities again. */
+  @RequirePermission('abuse.moderate')
+  @Post(':id/withdraw')
+  @HttpCode(204)
+  async withdraw(
+    @CurrentActor() actor: Actor,
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: rejectSchema }) body: { note: string },
+  ) {
+    await this.abuse.withdraw(actor, id, body.note);
+  }
+}
+
+@Controller('indigents')
+export class FlagsController {
+  constructor(private readonly abuse: AbuseService) {}
+
+  @RequirePermission('abuse.moderate')
+  @Post(':id/clear-flag')
+  @HttpCode(204)
+  async clear(
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: clearFlagSchema }) body: { reason: string },
+  ) {
+    await this.abuse.clearFlag(id, body.reason);
   }
 }

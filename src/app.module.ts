@@ -20,6 +20,7 @@ import { HealthController } from './health/health.controller.js';
 import { IndigentsModule } from './indigents/indigents.module.js';
 import { ListsModule } from './lists/lists.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -65,6 +66,7 @@ import { UsersModule } from './users/users.module.js';
     IndigentsModule,
     AidModule,
     AbuseModule,
+    ReportsModule,
   ],
   controllers: [HealthController],
   providers: [

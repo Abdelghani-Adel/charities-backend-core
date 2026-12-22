@@ -3,10 +3,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can } from '../auth/actor.js';
 import { visibleReports } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
+import { dateRange, instantRange, type Period } from '../common/period.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AbuseReportStatus } from '../generated/prisma/enums.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { NewReport, ReportList } from './abuse.schemas.js';
 
 const ROW = {
@@ -132,32 +133,13 @@ export class AbuseService {
     note: string | null | undefined,
   ) {
     await this.prisma.$transaction(async (tx) => {
-      const report = await tx.abuseReport.findUnique({ where: { id } });
-      if (!report) throw AppError.notFound('Report');
-      // Only while pending, so two people cannot both decide it
-      const { count } = await tx.abuseReport.updateMany({
-        where: { id, status: 'pending' },
-        data: {
-          status,
-          reviewNote: note ?? null,
-          reviewedById: actor.id,
-          reviewedAt: new Date(),
-        },
-      });
-      if (!count)
-        throw AppError.conflict('Report is not pending', { field: 'request' });
-      await this.audit.record(
-        {
-          action: `abuse_report.${status}`,
-          entityType: 'abuse_report',
-          entityId: id,
-          before: { status: 'pending' },
-          after: { status, note },
-        },
+      const indigentId = await this.move(
+        actor,
+        id,
+        { from: 'pending', to: status, note, action: status },
         tx,
       );
       if (status === 'rejected') return;
-      const { indigentId } = report;
       const flagged = await tx.indigent.updateMany({
         where: { id: indigentId, isFlagged: false },
         data: { isFlagged: true },
@@ -174,6 +156,112 @@ export class AbuseService {
         tx,
       );
     });
+  }
+
+  /** Undoes a confirmation. The flag goes too, unless another confirmed report is left. */
+  async withdraw(actor: Actor, id: string, note: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const indigentId = await this.move(
+        actor,
+        id,
+        { from: 'confirmed', to: 'rejected', note, action: 'withdrawn' },
+        tx,
+      );
+      const left = await tx.abuseReport.count({
+        where: { indigentId, status: 'confirmed' },
+      });
+      // The note stays with the report, which is no longer for everyone
+      if (!left) await this.unflag(indigentId, { abuseReportId: id }, tx);
+    });
+  }
+
+  /** Takes the flag off, for example after good behaviour (FR-E4). The reports stay as they are. */
+  async clearFlag(indigentId: string, reason: string) {
+    await this.prisma.$transaction(async (tx) => {
+      if (await this.unflag(indigentId, { reason }, tx)) return;
+      if (!(await tx.indigent.count({ where: { id: indigentId } })))
+        throw AppError.notFound('Indigent');
+      throw AppError.conflict('Not flagged', { field: 'flag' });
+    });
+  }
+
+  /** The person's confirmed reports for their printed file, by when it happened or else was reported. */
+  async confirmedOn(actor: Actor, indigentId: string, { from, to }: Period) {
+    const rows = await this.prisma.abuseReport.findMany({
+      where: {
+        indigentId,
+        status: 'confirmed',
+        OR: [
+          { incidentDate: dateRange({ from, to }) ?? { not: null } },
+          { incidentDate: null, createdAt: instantRange({ from, to }) },
+        ],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      select: ROW,
+    });
+    return rows.map((row) => toItem(actor, row));
+  }
+
+  /** Changes a report's status once, and returns the person, locked so that the flag stays right. */
+  private async move(
+    actor: Actor,
+    id: string,
+    step: {
+      from: AbuseReportStatus;
+      to: 'confirmed' | 'rejected';
+      note: string | null | undefined;
+      action: 'confirmed' | 'rejected' | 'withdrawn';
+    },
+    tx: Tx,
+  ) {
+    const report = await tx.abuseReport.findUnique({ where: { id } });
+    if (!report) throw AppError.notFound('Report');
+    const { indigentId } = report;
+    await tx.$queryRaw`SELECT id FROM indigents WHERE id = ${indigentId}::uuid FOR UPDATE`;
+    // Only from the expected status, so two people cannot both decide it
+    const { count } = await tx.abuseReport.updateMany({
+      where: { id, status: step.from },
+      data: {
+        status: step.to,
+        reviewNote: step.note ?? null,
+        reviewedById: actor.id,
+        reviewedAt: new Date(),
+      },
+    });
+    if (!count)
+      throw AppError.conflict(`Report is not ${step.from}`, {
+        field: 'request',
+      });
+    await this.audit.record(
+      {
+        action: `abuse_report.${step.action}`,
+        entityType: 'abuse_report',
+        entityId: id,
+        before: { status: step.from },
+        after: { status: step.to, note: step.note },
+      },
+      tx,
+    );
+    return indigentId;
+  }
+
+  private async unflag(indigentId: string, why: object, tx: Tx) {
+    const { count } = await tx.indigent.updateMany({
+      where: { id: indigentId, isFlagged: true },
+      data: { isFlagged: false },
+    });
+    if (count)
+      await this.audit.record(
+        {
+          action: 'indigent.unflagged',
+          entityType: 'indigent',
+          entityId: indigentId,
+          before: { isFlagged: true },
+          after: { isFlagged: false, ...why },
+        },
+        tx,
+      );
+    return count > 0;
   }
 
   private async count(where: Prisma.AbuseReportWhereInput): Promise<Counts> {

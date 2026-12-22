@@ -2,11 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { RequestContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+import type { AuditAction } from './audit.actions.js';
 import { redactForAudit } from './redact.js';
 
 export interface AuditEntry {
-  /** dotted verb, e.g. user.password_reset */
-  action: string;
+  action: AuditAction;
   entityType: string;
   entityId?: string | null;
   before?: unknown;

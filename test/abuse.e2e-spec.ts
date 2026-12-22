@@ -136,6 +136,54 @@ describe('Abuse reports (e2e)', () => {
     });
   });
 
+  it('withdraws a report confirmed by mistake, and the flag with the last one', async () => {
+    const id = await person();
+    const [first, second] = [await submit(id), await submit(id, other)];
+    const withdraw = (reportId: string, note = 'تأكيد بالخطأ') =>
+      post(`/abuse-reports/${reportId}/withdraw`, moderator, { note });
+    await withdraw(first).expect(409); // still pending
+    for (const one of [first, second])
+      await post(`/abuse-reports/${one}/confirm`, moderator).expect(204);
+
+    await withdraw(first, ' ').expect(400);
+    await withdraw(first).expect(204);
+    expect(await flagged(id, admin)).toBe(true);
+    expect((await reportsOn(id, other)).total).toBe(1);
+    await withdraw(second).expect(204);
+    expect(await flagged(id, admin)).toBe(false);
+    expect((await reportsOn(id, admin)).total).toBe(0);
+    expect((await reportsOn(id, owner)).items[0]).toMatchObject({
+      status: 'rejected',
+      reviewNote: 'تأكيد بالخطأ',
+    });
+  });
+
+  it('takes the flag off with a reason and keeps the report', async () => {
+    const id = await person();
+    await post(`/abuse-reports/${await submit(id)}/confirm`, moderator).expect(
+      204,
+    );
+    const clear = (cookie: string, reason = 'التزم لمدة سنة') =>
+      post(`/indigents/${id}/clear-flag`, cookie, { reason });
+    await clear(owner).expect(403);
+    await clear(admin).expect(403);
+    await clear(moderator, ' ').expect(400);
+    await clear(moderator).expect(204);
+    expect(await flagged(id, other)).toBe(false);
+    expect((await reportsOn(id, other)).total).toBe(1);
+    await clear(moderator).expect(409);
+    await post(`/indigents/${randomUUID()}/clear-flag`, moderator, {
+      reason: 'x',
+    }).expect(404);
+    const entry = await t.prisma.auditLog.findFirstOrThrow({
+      where: { entityId: id, action: 'indigent.unflagged' },
+    });
+    expect(entry.after).toEqual({
+      isFlagged: false,
+      reason: 'التزم لمدة سنة',
+    });
+  });
+
   it('takes one pending report per type from a charity, even when sent twice at once', async () => {
     const id = await person();
     const sent = await Promise.all(

@@ -11,12 +11,11 @@ The web front end lives in [web-app](https://github.com/Hurghada-Charities/web-a
 
 ## Local development
 
-Requires Node 22+, pnpm 10 and PostgreSQL 18 installed locally (user `postgres`). Docker Desktop is only needed for MinIO once file uploads land.
+Requires Node 22+, pnpm 10 and PostgreSQL 18 installed locally (user `postgres`).
 
 ```bash
 cp .env.example .env
 psql -U postgres -c "create database charities" -c "create database charities_test"
-docker compose up -d      # MinIO on :9000 (console :9001), only for file uploads
 pnpm install
 pnpm db:migrate           # apply Prisma migrations
 pnpm db:seed              # create the super admin account
@@ -57,7 +56,18 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - A charity reports a person with `POST /api/abuse-reports` (`src/abuse`), one pending report per person and type. Whoever holds `abuse.moderate` confirms or rejects it, once.
 - Any query that returns reports must go through `visibleReports(actor)` in `src/auth/policies.ts`: confirmed reports, plus the actor's own charity's, or everything with `abuse.moderate`.
 - Confirming sets `isFlagged` on the person, which everyone sees. It is a warning only and blocks nothing.
+- A report confirmed by mistake is withdrawn (`POST /api/abuse-reports/:id/withdraw`): it becomes rejected, so other charities no longer see it, and the flag goes unless another confirmed report is left. `POST /api/indigents/:id/clear-flag` takes only the flag off and leaves the reports. Both need `abuse.moderate` and a reason.
 - Other charities see which charity reported, but not which employee, nor the reviewer's note.
+
+## Person's report
+
+`GET /api/indigents/:id/report` (`src/reports`) returns the aid the actor may see and the confirmed abuse reports, by period and category, for the page that is printed. It is the one list that is not paged.
+
+## Audit log
+
+- Every action has a name in `src/audit/audit.actions.ts`; `AuditService` takes no other. A new one also needs a label in the web app (`audit.action`).
+- `GET /api/audit-log` needs `audit.view` and is paged. Holding it gives no other access: entries about private aid, unconfirmed abuse reports and requests come back with `hidden: true` and no details unless the reader also holds the permission for those.
+- Days in filters are days in Egypt: `src/common/period.ts`.
 
 ## Managed lists
 

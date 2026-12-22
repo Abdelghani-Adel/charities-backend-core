@@ -494,7 +494,12 @@ export class RequestsService {
   }
 
   private log(
-    verb: string,
+    verb:
+      | 'submitted'
+      | 'resubmitted'
+      | 'approved'
+      | 'rejected'
+      | 'changes_requested',
     id: string,
     after: unknown,
     tx: Tx,

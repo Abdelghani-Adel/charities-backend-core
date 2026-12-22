@@ -121,8 +121,6 @@ model Charity {
   address           String?
   phone             String?
   email             String?
-  logoFileKey       String?       @map("logo_file_key")
-  licenseDocFileKey String?       @map("license_document_file_key")
   status            CharityStatus @default(active)
   createdById       String?       @map("created_by") @db.Uuid
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
@@ -221,7 +219,6 @@ model Indigent {
   status             IndigentStatus @default(active)
   isFlagged          Boolean        @default(false) @map("is_flagged")
   consentGiven       Boolean        @default(false) @map("consent_given")
-  consentDocFileKey  String?        @map("consent_document_file_key")
   createdByCharityId String?        @map("created_by_charity_id") @db.Uuid
   approvedById       String?        @map("approved_by") @db.Uuid
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
@@ -435,32 +432,7 @@ model Contribution {
   @@map("contributions")
 }
 
-// ─── Files, audit, notifications ─────────────────────────────────────────────
-
-enum AttachmentOwnerType {
-  indigent
-  request
-  aid
-  abuse_report
-  case
-  charity
-}
-
-model Attachment {
-  id           String              @id @default(uuid()) @db.Uuid
-  ownerType    AttachmentOwnerType @map("owner_type")
-  ownerId      String              @map("owner_id") @db.Uuid
-  /// Object key in private S3-compatible storage; served only via signed URLs
-  fileKey      String              @map("file_key")
-  fileName     String              @map("file_name")
-  fileType     String              @map("file_type")
-  sizeBytes    Int                 @map("size_bytes")
-  uploadedById String              @map("uploaded_by") @db.Uuid
-  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz
-
-  @@index([ownerType, ownerId])
-  @@map("attachments")
-}
+// ─── Audit, notifications ─────────────────────────────────────────────
 
 /// Append-only: a database trigger rejects UPDATE and DELETE.
 model AuditLog {

@@ -32,3 +32,4 @@ export type ReportList = z.infer<typeof reportListSchema>;
 
 export const confirmSchema = z.object({ note: optionalText(1000) });
 export const rejectSchema = z.object({ note: requiredText(1000) });
+export const clearFlagSchema = z.object({ reason: requiredText(1000) });

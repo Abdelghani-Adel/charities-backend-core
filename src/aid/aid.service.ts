@@ -7,6 +7,7 @@ import { AppError, ErrorCode } from '../common/errors/app-error.js';
 import type { Aid, Prisma } from '../generated/prisma/client.js';
 import type { UnitType } from '../generated/prisma/enums.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
+import { dateRange, type Period } from '../common/period.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type {
   AidHistory,
@@ -525,6 +526,26 @@ export class AidService {
       pageSize: PAGE_SIZE,
       items: rows.map((row) => this.forReader(actor, row)),
     };
+  }
+
+  /** Everything they received in a period that was not cancelled, for their printed file (FR-G1). */
+  async received(
+    actor: Actor,
+    indigentId: string,
+    { categoryId, ...period }: Period & { categoryId?: string },
+  ) {
+    const rows = await this.prisma.aid.findMany({
+      where: {
+        AND: visibleAid(actor),
+        indigentId,
+        categoryId,
+        status: 'active',
+        aidDate: dateRange(period),
+      },
+      orderBy: LATEST,
+      select: ROW,
+    });
+    return rows.map((row) => this.forReader(actor, row));
   }
 
   /** Requests, and the reasons for giving again and for cancelling, are for the charity that wrote them and the platform. */
