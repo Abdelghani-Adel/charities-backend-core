@@ -6,8 +6,9 @@ import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import { periodFields } from '../common/period.js';
+import { FiguresService } from './figures.service.js';
 
-const historySchema = z.object({
+const reportSchema = z.object({
   ...periodFields,
   categoryId: z.uuid().optional(),
 });
@@ -17,6 +18,7 @@ export class ReportsController {
   constructor(
     private readonly aid: AidService,
     private readonly abuse: AbuseService,
+    private readonly figures: FiguresService,
   ) {}
 
   /**
@@ -28,12 +30,35 @@ export class ReportsController {
   async history(
     @CurrentActor() actor: Actor,
     @Param('id', { schema: idParam }) id: string,
-    @Query({ schema: historySchema }) query: z.infer<typeof historySchema>,
+    @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
   ) {
     const [aid, reports] = await Promise.all([
       this.aid.received(actor, id, query),
       this.abuse.confirmedOn(actor, id, query),
     ]);
     return { aid, reports };
+  }
+
+  /** aid.record is held by charity users only, so these two are about their own charity. */
+  @RequirePermission('aid.record')
+  @Get('reports/charity')
+  charity(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
+  ) {
+    return this.figures.charityReport(actor, query);
+  }
+
+  @RequirePermission('aid.record')
+  @Get('dashboard/charity')
+  charityDashboard(@CurrentActor() actor: Actor) {
+    return this.figures.charityDashboard(actor);
+  }
+
+  /** For every admin; the service turns charity users away. */
+  @RequirePermission('indigents.search')
+  @Get('dashboard/platform')
+  platformDashboard(@CurrentActor() actor: Actor) {
+    return this.figures.platformDashboard(actor);
   }
 }

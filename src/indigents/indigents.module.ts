@@ -12,5 +12,6 @@ import { RequestsService } from './requests.service.js';
   imports: [AidModule, ListsModule],
   controllers: [ImportController, IndigentsController, RequestsController],
   providers: [IndigentsService, RequestsService, ImportService],
+  exports: [RequestsService],
 })
 export class IndigentsModule {}

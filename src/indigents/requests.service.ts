@@ -134,6 +134,42 @@ export class RequestsService {
     };
   }
 
+  /** For the dashboard: how many requests are open, and the latest answers. */
+  async overview(actor: Actor, take: number) {
+    const scope = this.scope(actor);
+    const [pending, toComplete, answered] = await Promise.all([
+      this.prisma.indigentRequest.count({
+        where: { ...scope, status: 'pending' },
+      }),
+      this.prisma.indigentRequest.count({
+        where: { ...scope, status: 'changes_requested' },
+      }),
+      this.prisma.indigentRequest.findMany({
+        where: { ...scope, status: { not: 'pending' } },
+        orderBy: [{ reviewedAt: 'desc' }, { id: 'asc' }],
+        take,
+        select: SELECT,
+      }),
+    ]);
+    return { pending, toComplete, answered: answered.map(toItem) };
+  }
+
+  /** How many requests of each type wait for a reviewer, and since when. */
+  async waiting(actor: Actor) {
+    const groups = await this.prisma.indigentRequest.groupBy({
+      by: ['type'],
+      where: { ...this.scope(actor), status: 'pending' },
+      orderBy: { type: 'asc' },
+      _count: true,
+      _min: { submittedAt: true },
+    });
+    return groups.map(({ type, _count, _min }) => ({
+      type,
+      count: _count,
+      oldest: _min.submittedAt!,
+    }));
+  }
+
   async get(actor: Actor, id: string) {
     const row = await this.prisma.indigentRequest.findFirst({
       where: { id, ...this.scope(actor) },

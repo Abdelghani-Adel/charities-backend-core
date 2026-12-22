@@ -59,6 +59,14 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - A report confirmed by mistake is withdrawn (`POST /api/abuse-reports/:id/withdraw`): it becomes rejected, so other charities no longer see it, and the flag goes unless another confirmed report is left. `POST /api/indigents/:id/clear-flag` takes only the flag off and leaves the reports. Both need `abuse.moderate` and a reason.
 - Other charities see which charity reported, but not which employee, nor the reviewer's note.
 
+## Charity's report and dashboards
+
+`src/reports/figures.service.ts` does the counting, and cancelled aid never counts.
+
+- `GET /api/reports/charity`: what the user's own charity gave, by period, category and month.
+- `GET /api/dashboard/charity`: the charity's figures, its latest aid and the latest answers to its requests.
+- `GET /api/dashboard/platform`: for admins. Aid is counted through `visibleAid(actor)`, and what waits for a decision is `null` without the permission to decide it.
+
 ## Person's report
 
 `GET /api/indigents/:id/report` (`src/reports`) returns the aid the actor may see and the confirmed abuse reports, by period and category, for the page that is printed. It is the one list that is not paged.

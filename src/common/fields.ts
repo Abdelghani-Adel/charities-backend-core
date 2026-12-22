@@ -46,10 +46,13 @@ const dayInCairo = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo',
 });
 
+/** The calendar day it is in Egypt now (YYYY-MM-DD). */
+export const today = () => dayInCairo.format(new Date());
+
 /** A calendar day that has begun in Egypt. The lower bound catches mistyped years. */
 export const pastDay = z.iso
   .date()
-  .refine((day) => day >= '2000-01-01' && day <= dayInCairo.format(new Date()));
+  .refine((day) => day >= '2000-01-01' && day <= today());
 
 export const idParam = z.uuid();
 
