@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type AidChange, AidService } from '../aid/aid.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
-import { charityScope, visibleAid } from '../auth/policies.js';
+import { visibleRequests } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -11,6 +11,11 @@ import type {
   IndigentRequestType,
 } from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
+import {
+  NotificationsService,
+  type NotificationType,
+  senderAndOwners,
+} from '../notifications/notifications.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type {
   AidRequest,
@@ -62,6 +67,12 @@ const toItem = ({ payload, submittedBy, indigent, ...row }: Row) => {
   };
 };
 
+const NEWS = {
+  approved: 'request_approved',
+  rejected: 'request_rejected',
+  changes_requested: 'request_returned',
+} as const satisfies Record<string, NotificationType>;
+
 const isAidRequest = (type: IndigentRequestType) =>
   type === 'aid_correct' || type === 'aid_cancel';
 
@@ -77,20 +88,13 @@ export class RequestsService {
     private readonly aid: AidService,
     private readonly lists: ListsService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  /**
-   * A charity's own requests, or every charity's for a reviewer, except those
-   * about private aid the reviewer may not know of (BR-3).
-   */
   private scope(actor: Actor): Prisma.IndigentRequestWhereInput {
     if (!isCharityRole(actor.role) && !can(actor, 'indigents.review'))
       throw AppError.forbidden();
-    // isNot matches requests without aid too; an empty relation filter would not
-    const hidden = { NOT: visibleAid(actor) };
-    return can(actor, 'reports.view_all')
-      ? charityScope(actor)
-      : { ...charityScope(actor), aid: { isNot: hidden } };
+    return visibleRequests(actor);
   }
 
   async list(actor: Actor, { status, type, page }: RequestList) {
@@ -134,24 +138,15 @@ export class RequestsService {
     };
   }
 
-  /** For the dashboard: how many requests are open, and the latest answers. */
-  async overview(actor: Actor, take: number) {
+  /** For the dashboard: how many requests are open. */
+  async open(actor: Actor) {
     const scope = this.scope(actor);
-    const [pending, toComplete, answered] = await Promise.all([
-      this.prisma.indigentRequest.count({
-        where: { ...scope, status: 'pending' },
-      }),
-      this.prisma.indigentRequest.count({
-        where: { ...scope, status: 'changes_requested' },
-      }),
-      this.prisma.indigentRequest.findMany({
-        where: { ...scope, status: { not: 'pending' } },
-        orderBy: [{ reviewedAt: 'desc' }, { id: 'asc' }],
-        take,
-        select: SELECT,
-      }),
-    ]);
-    return { pending, toComplete, answered: answered.map(toItem) };
+    const [pending, toComplete] = await Promise.all(
+      (['pending', 'changes_requested'] as const).map((status) =>
+        this.prisma.indigentRequest.count({ where: { ...scope, status } }),
+      ),
+    );
+    return { pending, toComplete };
   }
 
   /** How many requests of each type wait for a reviewer, and since when. */
@@ -494,13 +489,20 @@ export class RequestsService {
     tx: Tx,
   ) {
     const scope = { id, ...this.scope(actor) };
-    const { type } = await this.move(scope, 'pending', tx, () => ({
+    const request = await this.move(scope, 'pending', tx, () => ({
       status,
       reviewNote: note ?? null,
       reviewedById: actor.id,
       reviewedAt: new Date(),
     }));
-    await this.log(status, id, { note }, tx, type);
+    await this.log(status, id, { note }, tx, request.type);
+    await this.notifications.send(
+      actor,
+      NEWS[status],
+      id,
+      senderAndOwners(request),
+      tx,
+    );
   }
 
   /** Changes a request only while it is in the expected status, so two people cannot both decide it. */

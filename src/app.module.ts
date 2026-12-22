@@ -20,6 +20,7 @@ import { FundraisingModule } from './fundraising/fundraising.module.js';
 import { HealthController } from './health/health.controller.js';
 import { IndigentsModule } from './indigents/indigents.module.js';
 import { ListsModule } from './lists/lists.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -60,6 +61,7 @@ import { UsersModule } from './users/users.module.js';
     }),
     PrismaModule,
     AuditModule,
+    NotificationsModule,
     AuthModule,
     UsersModule,
     ListsModule,

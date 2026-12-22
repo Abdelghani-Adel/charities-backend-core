@@ -15,6 +15,7 @@ import {
   ALLOW_PENDING_PASSWORD_CHANGE,
   IS_AUTHENTICATED,
   IS_PUBLIC,
+  NOT_ACTIVITY,
   REQUIRED_PERMISSIONS,
 } from './decorators.js';
 import { effectivePermissions, type Permission } from './permissions.js';
@@ -47,7 +48,9 @@ export class AccessGuard implements CanActivate {
     const token = (req.cookies as Record<string, string> | undefined)?.[
       this.config.env.SESSION_COOKIE_NAME
     ];
-    const session = token ? await this.sessions.resolve(token) : null;
+    const session = token
+      ? await this.sessions.resolve(token, !meta<boolean>(NOT_ACTIVITY))
+      : null;
     if (!session) {
       throw new AppError(
         ErrorCode.UNAUTHENTICATED,

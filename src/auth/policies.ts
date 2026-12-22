@@ -46,6 +46,21 @@ export function visibleReports(actor: Actor): Prisma.AbuseReportWhereInput {
   };
 }
 
+/**
+ * The requests a user may know about: their own charity's, or every charity's
+ * for a reviewer, except those about private aid the reviewer may not know of
+ * (BR-3). Every read of requests must include this.
+ */
+export function visibleRequests(
+  actor: Actor,
+): Prisma.IndigentRequestWhereInput {
+  // isNot matches requests without aid too; an empty relation filter would not
+  const hidden = { NOT: visibleAid(actor) };
+  return can(actor, 'reports.view_all')
+    ? charityScope(actor)
+    : { ...charityScope(actor), aid: { isNot: hidden } };
+}
+
 export interface UserTarget {
   id: string;
   role: Role;

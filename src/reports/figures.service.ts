@@ -95,7 +95,7 @@ export class FiguresService {
             recordedBy: { select: { fullName: true } },
           },
         }),
-        this.requests.overview(actor, LATEST),
+        this.requests.open(actor),
         this.prisma.fundraisingCase.count({ where: { status: 'open' } }),
       ]);
     return {

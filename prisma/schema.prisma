@@ -72,6 +72,7 @@ model User {
   reviewedReports    AbuseReport[]     @relation("ReportReviewer")
   fundraisingCases   FundraisingCase[]
   contributions      Contribution[]
+  notifications      Notification[]
 
   @@index([charityId])
   @@map("users")
@@ -476,6 +477,10 @@ model Notification {
   isRead     Boolean  @default(false) @map("is_read")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  user User @relation(fields: [userId], references: [id])
+
   @@index([userId, isRead])
+  @@index([userId, createdAt])
+  @@index([entityId])
   @@map("notifications")
 }

@@ -45,8 +45,9 @@ export class SessionService {
   /**
    * Finds a live session for the token with the user, their admin grants and
    * charity status. Expired or idle sessions are deleted and give null.
+   * With `isActivity` false the visit does not count as the user being there.
    */
-  async resolve(token: string) {
+  async resolve(token: string, isActivity = true) {
     const session = await this.prisma.session.findUnique({
       where: { tokenHash: hashToken(token) },
       include: {
@@ -69,7 +70,7 @@ export class SessionService {
     if (!user.isActive || (user.charity && user.charity.status !== 'active'))
       return null;
 
-    if (now - session.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
+    if (isActivity && now - session.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
       await this.prisma.session.update({
         where: { id: session.id },
         data: { lastSeenAt: new Date(now) },

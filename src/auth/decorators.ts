@@ -10,6 +10,7 @@ import type { Permission } from './permissions.js';
 export const IS_PUBLIC = 'auth:public';
 export const IS_AUTHENTICATED = 'auth:authenticated';
 export const ALLOW_PENDING_PASSWORD_CHANGE = 'auth:allowPendingPasswordChange';
+export const NOT_ACTIVITY = 'auth:notActivity';
 export const REQUIRED_PERMISSIONS = 'auth:permissions';
 
 /** No session needed (login, health). */
@@ -21,6 +22,9 @@ export const Authenticated = () => SetMetadata(IS_AUTHENTICATED, true);
 /** Reachable while the user still has to change their password (FR-A4). */
 export const AllowPendingPasswordChange = () =>
   SetMetadata(ALLOW_PENDING_PASSWORD_CHANGE, true);
+
+/** Asked by the web app on a timer: does not keep an idle session alive. */
+export const NotActivity = () => SetMetadata(NOT_ACTIVITY, true);
 
 /** Caller must hold every listed permission. */
 export const RequirePermission = (...permissions: Permission[]) =>

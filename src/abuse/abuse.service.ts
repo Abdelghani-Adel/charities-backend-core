@@ -7,6 +7,10 @@ import { dateRange, instantRange, type Period } from '../common/period.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AbuseReportStatus } from '../generated/prisma/enums.js';
+import {
+  NotificationsService,
+  senderAndOwners,
+} from '../notifications/notifications.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { NewReport, ReportList } from './abuse.schemas.js';
 
@@ -33,6 +37,7 @@ export class AbuseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async submit(actor: Actor, input: NewReport) {
@@ -167,6 +172,8 @@ export class AbuseService {
         { from: 'confirmed', to: 'rejected', note, action: 'withdrawn' },
         tx,
       );
+      // An accusation that did not hold must not stay in anyone's notifications
+      await this.notifications.takeBack('report_confirmed', id, tx);
       const left = await tx.abuseReport.count({
         where: { indigentId, status: 'confirmed' },
       });
@@ -240,6 +247,22 @@ export class AbuseService {
         before: { status: step.from },
         after: { status: step.to, note: step.note },
       },
+      tx,
+    );
+    const sender = senderAndOwners(report);
+    await this.notifications.send(
+      actor,
+      `report_${step.action}`,
+      id,
+      // Charities that help the person need to know as well
+      step.action === 'confirmed'
+        ? {
+            OR: [
+              sender,
+              { charity: { aid: { some: { indigentId, status: 'active' } } } },
+            ],
+          }
+        : sender,
       tx,
     );
     return indigentId;

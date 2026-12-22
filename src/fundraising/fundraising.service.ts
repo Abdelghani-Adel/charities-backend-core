@@ -8,6 +8,10 @@ import { PAGE_SIZE, paging } from '../common/paging.js';
 import { instantRange, type Period } from '../common/period.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { FundraisingCaseStatus } from '../generated/prisma/enums.js';
+import {
+  NotificationsService,
+  ownersOf,
+} from '../notifications/notifications.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type {
   CaseInput,
@@ -47,6 +51,7 @@ export class FundraisingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async create(actor: Actor, input: NewCase) {
@@ -65,6 +70,13 @@ export class FundraisingService {
         },
       });
       await this.record('created', id, { after: input }, tx);
+      await this.notifications.send(
+        actor,
+        'case_opened',
+        id,
+        { charityId: { not: charityId } },
+        tx,
+      );
       return { id };
     });
   }
@@ -151,7 +163,7 @@ export class FundraisingService {
         data: { ...input, deadline: input.deadline && toDate(input.deadline) },
       });
       // Another target may be reached already, or no longer
-      const status = await this.refreshStatus(id, tx);
+      const status = await this.refreshStatus(actor, id, tx);
       const only = (side: object) =>
         Object.fromEntries(
           Object.entries(side).filter(([key]) =>
@@ -267,7 +279,7 @@ export class FundraisingService {
           recordedById: actor.id,
         },
       });
-      const status = await this.refreshStatus(caseId, tx);
+      const status = await this.refreshStatus(actor, caseId, tx);
       await this.audit.record(
         {
           action: 'contribution.recorded',
@@ -307,7 +319,7 @@ export class FundraisingService {
         where: { id },
         data: { cancelledAt: new Date(), cancelReason: reason },
       });
-      const status = await this.refreshStatus(caseId, tx);
+      const status = await this.refreshStatus(actor, caseId, tx);
       await this.audit.record(
         {
           action: 'contribution.cancelled',
@@ -334,10 +346,10 @@ export class FundraisingService {
   }
 
   /** Funded once the contributions reach the target, open below it. Returns the change, if any. */
-  private async refreshStatus(id: string, tx: Tx) {
+  private async refreshStatus(actor: Actor, id: string, tx: Tx) {
     const row = await tx.fundraisingCase.findUniqueOrThrow({
       where: { id },
-      select: { status: true, targetAmount: true },
+      select: { status: true, targetAmount: true, charityId: true },
     });
     const { _sum } = await tx.contribution.aggregate({
       where: { caseId: id, ...COUNTED },
@@ -346,6 +358,14 @@ export class FundraisingService {
     const status = _sum.amount?.gte(row.targetAmount) ? 'funded' : 'open';
     if (status === row.status) return {};
     await tx.fundraisingCase.update({ where: { id }, data: { status } });
+    if (status === 'funded')
+      await this.notifications.send(
+        actor,
+        'case_funded',
+        id,
+        ownersOf(row.charityId),
+        tx,
+      );
     return { before: { status: row.status }, after: { status } };
   }
 

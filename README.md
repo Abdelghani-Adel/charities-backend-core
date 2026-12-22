@@ -66,12 +66,18 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - The status follows the total: `funded` from the target up, `open` below it, also after a cancelled contribution or a changed target. A funded case still takes contributions.
 - The owner of the charity that opened the case may change it, and ends it as `closed` or `cancelled` with a note that everyone sees. An ended case cannot be changed.
 
+## Notifications
+
+- `NotificationsService.send` (`src/notifications`) saves one row per person inside the transaction of the change itself. Only the kind of news and the id of what it is about are stored; names are read when shown, under the same rules as the screens, and the web app writes the text.
+- A decided request or abuse report goes to whoever sent it and the owners of their charity. A confirmed report also goes to charities that gave the person aid, and is taken back from everyone if the confirmation is undone. A new case goes to every other charity, and a funded one to its owners.
+- The web app asks `GET /api/notifications/unread-count` every minute. The route is marked `@NotActivity()`, so it does not keep an idle session alive. For admins it counts what waits for their decision.
+
 ## Charity's report and dashboards
 
 `src/reports/figures.service.ts` does the counting, and cancelled aid never counts.
 
 - `GET /api/reports/charity`: what the user's own charity gave, by period, category and month.
-- `GET /api/dashboard/charity`: the charity's figures, its latest aid and the latest answers to its requests.
+- `GET /api/dashboard/charity`: the charity's figures, its latest aid and how many of its requests are open.
 - `GET /api/dashboard/platform`: for admins. Aid is counted through `visibleAid(actor)`, and what waits for a decision is `null` without the permission to decide it.
 
 ## Person's report

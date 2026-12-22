@@ -128,7 +128,7 @@ describe('Charity report and dashboards (e2e)', () => {
     await get('reports/charity?from=soon', own, 400);
   });
 
-  it("shows a charity its figures, latest aid and requests' answers", async () => {
+  it('shows a charity its figures, latest aid and open requests', async () => {
     await t.prisma.aid.create({
       data: aid(today(), { createdAt: new Date(Date.now() + 1000) }),
     });
@@ -162,13 +162,6 @@ describe('Charity report and dashboards (e2e)', () => {
       indigent: { id: people[0], fullName: 'سعاد' },
       amount: null,
       recordedBy: 'Test user',
-    });
-    expect(
-      body.requests.answered.map((one: { status: string }) => one.status),
-    ).toEqual(['changes_requested', 'approved']);
-    expect(body.requests.answered[0]).toMatchObject({
-      fullName: 'سعاد',
-      reviewNote: 'أين العنوان؟',
     });
   });
 
