@@ -57,22 +57,24 @@ model User {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  charity            Charity?          @relation("CharityUsers", fields: [charityId], references: [id])
-  createdBy          User?             @relation("UserCreatedBy", fields: [createdById], references: [id])
-  createdUsers       User[]            @relation("UserCreatedBy")
-  permissions        AdminPermission[] @relation("PermissionHolder")
-  grantedPermissions AdminPermission[] @relation("PermissionGrantor")
+  charity            Charity?             @relation("CharityUsers", fields: [charityId], references: [id])
+  createdBy          User?                @relation("UserCreatedBy", fields: [createdById], references: [id])
+  createdUsers       User[]               @relation("UserCreatedBy")
+  permissions        AdminPermission[]    @relation("PermissionHolder")
+  grantedPermissions AdminPermission[]    @relation("PermissionGrantor")
   sessions           Session[]
   auditLogs          AuditLog[]
-  submittedRequests  IndigentRequest[] @relation("RequestSubmitter")
-  reviewedRequests   IndigentRequest[] @relation("RequestReviewer")
-  recordedAid        Aid[]             @relation("AidRecorder")
-  cancelledAid       Aid[]             @relation("AidCanceller")
-  submittedReports   AbuseReport[]     @relation("ReportSubmitter")
-  reviewedReports    AbuseReport[]     @relation("ReportReviewer")
+  submittedRequests  IndigentRequest[]    @relation("RequestSubmitter")
+  reviewedRequests   IndigentRequest[]    @relation("RequestReviewer")
+  recordedAid        Aid[]                @relation("AidRecorder")
+  cancelledAid       Aid[]                @relation("AidCanceller")
+  submittedReports   AbuseReport[]        @relation("ReportSubmitter")
+  reviewedReports    AbuseReport[]        @relation("ReportReviewer")
   fundraisingCases   FundraisingCase[]
   contributions      Contribution[]
   notifications      Notification[]
+  distributions      Distribution[]
+  distributionAdds   DistributionPerson[]
 
   @@index([charityId])
   @@map("users")
@@ -137,6 +139,7 @@ model Charity {
   fundraisingCases FundraisingCase[]
   contributions    Contribution[]
   createdIndigents Indigent[]
+  distributions    Distribution[]
 
   @@map("charities")
 }
@@ -227,13 +230,14 @@ model Indigent {
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  district         District?          @relation(fields: [districtId], references: [id])
+  district         District?            @relation(fields: [districtId], references: [id])
   types            IndigentTypeLink[]
-  createdByCharity Charity?           @relation(fields: [createdByCharityId], references: [id])
+  createdByCharity Charity?             @relation(fields: [createdByCharityId], references: [id])
   requests         IndigentRequest[]
   aid              Aid[]
   abuseReports     AbuseReport[]
   fundraisingCases FundraisingCase[]
+  distributions    DistributionPerson[]
 
   @@index([districtId])
   @@map("indigents")
@@ -304,7 +308,8 @@ model AidCategory {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  aid Aid[]
+  aid           Aid[]
+  distributions Distribution[]
 
   @@map("aid_categories")
 }
@@ -332,7 +337,7 @@ model Aid {
   aidDate                 DateTime      @map("aid_date") @db.Date
   visibility              AidVisibility @default(public)
   duplicateOverrideReason String?       @map("duplicate_override_reason")
-  /// Groups records created together for several indigents
+  /// Groups records created together for several indigents, or at one distribution (its id)
   batchId                 String?       @map("batch_id") @db.Uuid
   recordedById            String        @map("recorded_by") @db.Uuid
   status                  AidStatus     @default(active)
@@ -341,16 +346,76 @@ model Aid {
   cancelledAt             DateTime?     @map("cancelled_at") @db.Timestamptz
   createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
-  indigent    Indigent          @relation(fields: [indigentId], references: [id])
-  charity     Charity           @relation(fields: [charityId], references: [id])
-  category    AidCategory       @relation(fields: [categoryId], references: [id])
-  recordedBy  User              @relation("AidRecorder", fields: [recordedById], references: [id])
-  cancelledBy User?             @relation("AidCanceller", fields: [cancelledById], references: [id])
-  requests    IndigentRequest[]
+  indigent     Indigent            @relation(fields: [indigentId], references: [id])
+  charity      Charity             @relation(fields: [charityId], references: [id])
+  category     AidCategory         @relation(fields: [categoryId], references: [id])
+  recordedBy   User                @relation("AidRecorder", fields: [recordedById], references: [id])
+  cancelledBy  User?               @relation("AidCanceller", fields: [cancelledById], references: [id])
+  requests     IndigentRequest[]
+  distribution DistributionPerson?
 
   @@index([indigentId, categoryId, aidDate])
   @@index([charityId, aidDate])
   @@map("aid")
+}
+
+// ─── Distribution days ───────────────────────────────────────────────────────
+
+enum DistributionStatus {
+  open
+  closed
+  cancelled
+}
+
+/// A day on which a charity hands the same aid to many people
+model Distribution {
+  id          String             @id @default(uuid()) @db.Uuid
+  charityId   String             @map("charity_id") @db.Uuid
+  name        String
+  /// People are marked from this day on, and their aid carries it
+  date        DateTime           @db.Date
+  place       String?
+  categoryId  String             @map("category_id") @db.Uuid
+  /// For each person: EGP or a count, as the category is measured
+  value       Decimal            @db.Decimal(12, 2)
+  /// What is given, such as "food box"
+  description String?
+  visibility  AidVisibility      @default(public)
+  /// All there is to give, to know what is left
+  stock       Decimal?           @db.Decimal(12, 2)
+  status      DistributionStatus @default(open)
+  createdById String             @map("created_by") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  charity   Charity              @relation(fields: [charityId], references: [id])
+  category  AidCategory          @relation(fields: [categoryId], references: [id])
+  createdBy User                 @relation(fields: [createdById], references: [id])
+  people    DistributionPerson[]
+
+  @@index([charityId, date])
+  @@map("distributions")
+}
+
+/// Someone expected at a distribution
+model DistributionPerson {
+  distributionId String   @map("distribution_id") @db.Uuid
+  indigentId     String   @map("indigent_id") @db.Uuid
+  /// Why to give it although they recently received the same, decided before the day
+  reason         String?
+  /// What they received. Once it is cancelled they count as not having received.
+  aidId          String?  @unique @map("aid_id") @db.Uuid
+  addedById      String   @map("added_by") @db.Uuid
+  addedAt        DateTime @default(now()) @map("added_at") @db.Timestamptz
+
+  distribution Distribution @relation(fields: [distributionId], references: [id])
+  indigent     Indigent     @relation(fields: [indigentId], references: [id])
+  aid          Aid?         @relation(fields: [aidId], references: [id])
+  addedBy      User         @relation(fields: [addedById], references: [id])
+
+  @@id([distributionId, indigentId])
+  @@index([indigentId])
+  @@map("distribution_people")
 }
 
 // ─── Abuse reports ───────────────────────────────────────────────────────────

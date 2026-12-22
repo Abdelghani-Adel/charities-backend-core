@@ -17,6 +17,16 @@ export const AUDIT_ACTIONS = {
   ],
   indigents: ['indigent.created', 'indigent.updated'],
   aid: ['aid.recorded', 'aid.corrected', 'aid.cancelled'],
+  distributions: [
+    'distribution.created',
+    'distribution.updated',
+    'distribution.people_added',
+    'distribution.people_removed',
+    'distribution.reason_given',
+    'distribution.closed',
+    'distribution.cancelled',
+    'distribution.reopened',
+  ],
   abuse: [
     'abuse_report.submitted',
     'abuse_report.confirmed',

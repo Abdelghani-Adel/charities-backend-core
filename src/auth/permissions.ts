@@ -17,6 +17,8 @@ export const PERMISSIONS = [
   'indigents.import',
   /** Charity users only: the platform itself gives no aid */
   'aid.record',
+  /** Prepares and ends the distribution days of the user's own charity; marking people needs aid.record only */
+  'distributions.manage',
   /** Charity users only, too */
   'abuse.report',
   'abuse.moderate',
@@ -54,6 +56,7 @@ export const grantFor = (permission: GrantablePermission) =>
 const CHARITY_OWNER: Permission[] = [
   'indigents.search',
   'aid.record',
+  'distributions.manage',
   'abuse.report',
   'fundraising.manage',
   'fundraising.contribute',
@@ -71,6 +74,7 @@ const CHARITY_EMPLOYEE: Permission[] = [
 /** What only charities do */
 const CHARITY_ONLY: Permission[] = [
   'aid.record',
+  'distributions.manage',
   'abuse.report',
   'fundraising.manage',
 ];

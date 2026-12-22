@@ -130,6 +130,7 @@ export class AuditLogService {
       users,
       cases,
       contributions,
+      distributions,
       ...named
     ] = await Promise.all([
       this.prisma.indigent.findMany({
@@ -161,6 +162,14 @@ export class AuditLogService {
       this.prisma.contribution.findMany({
         where: { id: idsOf('contribution') },
         select: { id: true, case: { select: { id: true, title: true } } },
+      }),
+      // One of private aid says as much as the aid itself
+      this.prisma.distribution.findMany({
+        where: {
+          id: idsOf('distribution'),
+          visibility: can(actor, 'reports.view_all') ? undefined : 'public',
+        },
+        select: { id: true, name: true },
       }),
       this.prisma.charity.findMany({
         where: { id: idsOf('charity') },
@@ -200,10 +209,17 @@ export class AuditLogService {
       byId.set(id, { ...plain(title), caseId: id });
     for (const { id, case: one } of contributions)
       byId.set(id, { ...plain(one.title), caseId: one.id });
+    for (const { id, name } of distributions) byId.set(id, plain(name));
     for (const one of users) byId.set(one.id, plain(one.fullName));
     for (const { id, ...names } of named.flat()) byId.set(id, names);
 
-    const guarded = ['aid', 'aid_request', 'indigent_request', 'abuse_report'];
+    const guarded = [
+      'aid',
+      'aid_request',
+      'indigent_request',
+      'abuse_report',
+      'distribution',
+    ];
     return ({ entityType, entityId }: Row) => {
       const found = entityId ? byId.get(entityId) : null;
       if (found === undefined && guarded.includes(entityType))

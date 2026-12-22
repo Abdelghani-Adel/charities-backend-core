@@ -179,7 +179,8 @@ async function add() {
 
 async function remove() {
   const indigent = { nationalId: ids };
-  const [aid, , , , people] = await prisma.$transaction([
+  const [, aid, , , , people] = await prisma.$transaction([
+    prisma.distributionPerson.deleteMany({ where: { indigent } }),
     prisma.aid.deleteMany({ where: { indigent } }),
     prisma.indigentRequest.deleteMany({ where: { indigent } }),
     prisma.abuseReport.deleteMany({ where: { indigent } }),

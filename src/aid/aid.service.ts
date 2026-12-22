@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, isCharityRole } from '../auth/actor.js';
 import { visibleAid } from '../auth/policies.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
-import type { Aid, Prisma } from '../generated/prisma/client.js';
+import type { Aid, AidCategory, Prisma } from '../generated/prisma/client.js';
 import type { UnitType } from '../generated/prisma/enums.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import { dateRange, type Period } from '../common/period.js';
@@ -18,7 +18,8 @@ import type {
 
 const NAMED = { id: true, nameAr: true, nameEn: true } as const;
 
-const ROW = {
+/** The columns of aid as the API sends it, through `toItem` */
+export const ROW = {
   id: true,
   aidDate: true,
   amount: true,
@@ -47,7 +48,7 @@ const LATEST = [
   { id: 'asc' },
 ] satisfies Prisma.AidOrderByWithRelationInput[];
 
-const toItem = <T extends Row>({ createdAt, requests, ...row }: T) => ({
+export const toItem = <T extends Row>({ createdAt, requests, ...row }: T) => ({
   ...row,
   /** Its charity now needs a request to change it */
   locked: isLocked({ createdAt }),
@@ -58,8 +59,8 @@ const toItem = <T extends Row>({ createdAt, requests, ...row }: T) => ({
   quantity: row.quantity?.toNumber() ?? null,
 });
 
-const toDay = (date: Date) => date.toISOString().slice(0, 10);
-const fromDay = (day: string) => new Date(`${day}T00:00:00Z`);
+export const toDay = (date: Date) => date.toISOString().slice(0, 10);
+export const fromDay = (day: string) => new Date(`${day}T00:00:00Z`);
 const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * 86_400_000);
 
@@ -121,57 +122,65 @@ export class AidService {
    * saved and the answer lists what they received (FR-D5, FR-D8).
    */
   async record(actor: Actor, input: RecordAid) {
+    return this.prisma.$transaction(async (tx) => {
+      const category = await this.offeredCategory(input.categoryId, tx);
+      const batchId = input.people.length > 1 ? randomUUID() : null;
+      return { records: await this.save(actor, input, category, batchId, tx) };
+    });
+  }
+
+  /** The same inside a transaction, with a category that was checked before. */
+  async save(
+    actor: Actor,
+    input: RecordAid,
+    category: AidCategory,
+    batchId: string | null,
+    tx: Tx,
+  ) {
     const { people, value, categoryId, aidDate: day, ...details } = input;
     const { charityId } = actor;
     if (!charityId) throw AppError.forbidden();
     const aidDate = fromDay(day);
+    const ids = people.map((p) => p.indigentId);
+    const known = await tx.indigent.count({ where: { id: { in: ids } } });
+    if (known !== ids.length) throw AppError.notFound('Indigent');
 
-    return this.prisma.$transaction(async (tx) => {
-      const category = await this.offeredCategory(categoryId, tx);
-      const ids = people.map((p) => p.indigentId);
-      const known = await tx.indigent.count({ where: { id: { in: ids } } });
-      if (known !== ids.length) throw AppError.notFound('Indigent');
+    const similar = await this.similar(
+      actor,
+      { ids, categoryId, aidDate, days: category.duplicateWindowDays },
+      tx,
+    );
+    if (people.some((p) => similar.has(p.indigentId) && !p.reason))
+      throw duplicateAid(category.duplicateWindowDays, similar);
 
-      const similar = await this.similar(
-        actor,
-        { ids, categoryId, aidDate, days: category.duplicateWindowDays },
-        tx,
-      );
-      if (people.some((p) => similar.has(p.indigentId) && !p.reason))
-        throw duplicateAid(category.duplicateWindowDays, similar);
-
-      const batchId = people.length > 1 ? randomUUID() : null;
-      const rows = people.map(({ indigentId, reason }) => ({
-        ...details,
-        id: randomUUID(),
-        indigentId,
-        charityId,
-        categoryId,
-        ...measured(category, value),
-        aidDate,
-        // A reason answers a warning; without one there is nothing to answer
-        duplicateOverrideReason: similar.has(indigentId) ? reason : null,
-        batchId,
-        recordedById: actor.id,
-      }));
-      await tx.aid.createMany({ data: rows });
-      await this.audit.recordMany(
-        rows.map(({ id, ...after }) => ({
-          action: 'aid.recorded',
-          entityType: 'aid',
-          entityId: id,
-          after: { ...after, aidDate: day },
-        })),
-        tx,
-      );
-      return {
-        records: rows.map((row) => ({
-          id: row.id,
-          indigentId: row.indigentId,
-          warned: similar.has(row.indigentId),
-        })),
-      };
-    });
+    const rows = people.map(({ indigentId, reason }) => ({
+      ...details,
+      id: randomUUID(),
+      indigentId,
+      charityId,
+      categoryId,
+      ...measured(category, value),
+      aidDate,
+      // A reason answers a warning; without one there is nothing to answer
+      duplicateOverrideReason: similar.has(indigentId) ? reason : null,
+      batchId,
+      recordedById: actor.id,
+    }));
+    await tx.aid.createMany({ data: rows });
+    await this.audit.recordMany(
+      rows.map(({ id, ...after }) => ({
+        action: 'aid.recorded',
+        entityType: 'aid',
+        entityId: id,
+        after: { ...after, aidDate: day },
+      })),
+      tx,
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      indigentId: row.indigentId,
+      warned: similar.has(row.indigentId),
+    }));
   }
 
   /** Corrects one of the charity's own records, within a day of recording it (FR-D6). */
@@ -407,7 +416,7 @@ export class AidService {
     return row;
   }
 
-  private async offeredCategory(id: string, tx: Tx) {
+  async offeredCategory(id: string, tx: Tx) {
     const category = await tx.aidCategory.findUnique({ where: { id } });
     if (!category?.isActive)
       throw AppError.conflict('Not offered any more', { field: 'aidCategory' });
@@ -420,7 +429,7 @@ export class AidService {
    * given after it too. Only aid the user may see: another charity's private
    * aid must not even cause a warning (BR-3).
    */
-  private async similar(
+  async similar(
     actor: Actor,
     aid: {
       ids: string[];

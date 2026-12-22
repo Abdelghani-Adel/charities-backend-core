@@ -16,6 +16,7 @@ import { originCheck } from './common/origin-check.middleware.js';
 import { requestContextMiddleware } from './common/request-context.js';
 import { validationPipe } from './common/validation.js';
 import { AppConfig, ConfigModule } from './config/config.module.js';
+import { DistributionsModule } from './distributions/distributions.module.js';
 import { FundraisingModule } from './fundraising/fundraising.module.js';
 import { HealthController } from './health/health.controller.js';
 import { IndigentsModule } from './indigents/indigents.module.js';
@@ -68,6 +69,7 @@ import { UsersModule } from './users/users.module.js';
     CharitiesModule,
     IndigentsModule,
     AidModule,
+    DistributionsModule,
     AbuseModule,
     FundraisingModule,
     ReportsModule,

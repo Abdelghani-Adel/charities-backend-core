@@ -85,6 +85,37 @@ const toItem = <T extends { birthDate: Date; types: { type: unknown }[] }>(
   types: row.types.map((link) => link.type as T['types'][number]['type']),
 });
 
+/** Finds people by part of a name, the start of a National ID, or a phone. */
+export function matchesText(q: string): Prisma.IndigentWhereInput {
+  if (!q) return {};
+  const digits = normalizePhone(q);
+  return {
+    OR: [
+      { searchName: { contains: searchKey(q) } },
+      ...(/^\d+$/.test(digits)
+        ? [{ nationalId: { startsWith: digits } }, { phones: { has: digits } }]
+        : []),
+    ],
+  };
+}
+
+/** The registry list's filters as a query. */
+export function searchFilter(
+  actor: Actor,
+  { q, status, districtId, typeId, served }: Omit<IndigentSearch, 'page'>,
+): Prisma.IndigentWhereInput {
+  if (served && !actor.charityId) throw AppError.forbidden();
+  return {
+    status,
+    districtId,
+    types: typeId ? { some: { typeId } } : undefined,
+    aid: served
+      ? { some: { charityId: actor.charityId!, status: 'active' } }
+      : undefined,
+    ...matchesText(q),
+  };
+}
+
 @Injectable()
 export class IndigentsService {
   constructor(
@@ -142,31 +173,8 @@ export class IndigentsService {
   }
 
   /** The registry list, shared by the platform and every charity. */
-  async search(
-    actor: Actor,
-    { q, status, districtId, typeId, served, page }: IndigentSearch,
-  ) {
-    if (served && !actor.charityId) throw AppError.forbidden();
-    const digits = normalizePhone(q);
-    const where: Prisma.IndigentWhereInput = {
-      status,
-      districtId,
-      types: typeId ? { some: { typeId } } : undefined,
-      aid: served
-        ? { some: { charityId: actor.charityId!, status: 'active' } }
-        : undefined,
-      ...(q && {
-        OR: [
-          { searchName: { contains: searchKey(q) } },
-          ...(/^\d+$/.test(digits)
-            ? [
-                { nationalId: { startsWith: digits } },
-                { phones: { has: digits } },
-              ]
-            : []),
-        ],
-      }),
-    };
+  async search(actor: Actor, { page, ...filters }: IndigentSearch) {
+    const where = searchFilter(actor, filters);
     const [total, rows] = await Promise.all([
       this.prisma.indigent.count({ where }),
       this.prisma.indigent.findMany({

@@ -51,6 +51,14 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - When someone already received the same category within its window, the answer is 409 `DUPLICATE_AID` with the matching aid, and nothing is saved. Sending it again with a reason for each of those people, or without them, saves it.
 - Only the charity that recorded aid can correct it (`PUT /api/aid/:id`) or cancel it (`POST /api/aid/:id/cancel`, reason required, no undo); others get 404. That works for 24 hours after recording. Later it takes a request (`POST /api/indigent-requests/aid`) that joins the same review queue, and approving it makes the change. Requests about private aid are shown only to reviewers who also hold `reports.view_all`. Changing the category or date runs the duplicate check again. Cancelled aid stays in the history but counts in no warning and no total, and its reason is shown only to that charity and admins.
 
+## Distribution days
+
+- A charity owner (`distributions.manage`) prepares a distribution and its list of people (`src/distributions`); every user of that charity marks people as received with `aid.record`. Other charities get 404.
+- `POST /api/distributions/:id/people/:indigentId/receive` records normal aid through `AidService.save`, dated on the distribution's day, with its id as `batch_id`. The duplicate check runs again at that moment; a reason written on the list beforehand answers it.
+- Someone counts as received while the aid of their row is active. Cancelling that aid puts them back in the queue, so there is no separate undo.
+- The row of the distribution is locked shared while someone is marked and exclusively while it is changed, and the person's row is locked too, so nobody is given twice.
+- Once someone has received, the date, category, value and visibility are fixed, and it can be closed but not cancelled.
+
 ## Abuse reports
 
 - A charity reports a person with `POST /api/abuse-reports` (`src/abuse`), one pending report per person and type. Whoever holds `abuse.moderate` confirms or rejects it, once.
