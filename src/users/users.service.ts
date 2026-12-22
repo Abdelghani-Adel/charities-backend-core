@@ -2,11 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
 import { PasswordService } from '../auth/password.service.js';
-import { assertCanActOnUser } from '../auth/policies.js';
+import { assertCanActOnUser, charityScope } from '../auth/policies.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
+
+/** What the people who manage a charity's accounts see of each one. */
+export const CHARITY_USER_SELECT = {
+  id: true,
+  fullName: true,
+  username: true,
+  phone: true,
+  role: true,
+  isActive: true,
+  mustChangePassword: true,
+  lastLoginAt: true,
+} satisfies Prisma.UserSelect;
+
+/** Enum order puts the owner before employees. */
+export const CHARITY_USER_ORDER = [
+  { role: 'asc' },
+  { createdAt: 'asc' },
+] satisfies Prisma.UserOrderByWithRelationInput[];
 
 export interface NewUser {
   fullName: string;
@@ -25,6 +44,66 @@ export class UsersService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
   ) {}
+
+  async listForCharity(actor: Actor, charityId: string) {
+    await this.assertCharityInReach(actor, charityId);
+    return this.prisma.user.findMany({
+      where: { charityId },
+      orderBy: CHARITY_USER_ORDER,
+      select: CHARITY_USER_SELECT,
+    });
+  }
+
+  /** Adds an employee: owners to their own charity, platform admins to any (FR-B4). */
+  async createEmployee(
+    actor: Actor,
+    charityId: string,
+    input: Omit<NewUser, 'role' | 'charityId'>,
+  ) {
+    await this.assertCharityInReach(actor, charityId);
+    return this.prisma.$transaction(async (tx) => {
+      const user = await this.create(
+        actor,
+        { ...input, role: 'charity_employee', charityId },
+        tx,
+      );
+      return { id: user.id };
+    });
+  }
+
+  /** Corrects someone's contact details. Role, charity and username never change. */
+  async update(
+    actor: Actor,
+    id: string,
+    input: { fullName?: string; phone?: string },
+  ) {
+    const user = await this.findTarget(id);
+    assertCanActOnUser(actor, user, 'edit');
+
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUniqueOrThrow({
+        where: { id },
+        select: { fullName: true, phone: true },
+      });
+      const after = {
+        fullName: input.fullName ?? before.fullName,
+        phone: input.phone ?? before.phone,
+      };
+      if (after.fullName === before.fullName && after.phone === before.phone)
+        return;
+      await tx.user.update({ where: { id }, data: after });
+      await this.audit.record(
+        {
+          action: 'user.updated',
+          entityType: 'user',
+          entityId: id,
+          before,
+          after,
+        },
+        tx,
+      );
+    });
+  }
 
   /**
    * Creates an account inside the caller's transaction. The password is
@@ -105,6 +184,14 @@ export class UsersService {
         tx,
       );
     });
+  }
+
+  /** Another charity looks the same as one that does not exist. */
+  private async assertCharityInReach(actor: Actor, charityId: string) {
+    const found = await this.prisma.charity.count({
+      where: { AND: [{ id: charityId }, charityScope(actor, 'id')] },
+    });
+    if (!found) throw AppError.notFound('Charity');
   }
 
   private async findTarget(id: string) {

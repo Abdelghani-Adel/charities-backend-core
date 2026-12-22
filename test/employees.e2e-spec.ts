@@ -1,0 +1,166 @@
+import { randomUUID } from 'node:crypto';
+import {
+  type TestApp,
+  createCharity,
+  createTestApp,
+  createUser,
+  login,
+} from './helpers.js';
+
+const newEmployee = () => ({
+  fullName: 'منى سعيد',
+  phone: '٠١٢ ٣٣٣٣ ٢٢٢٢',
+  username: `emp-${randomUUID().slice(0, 12)}`,
+  password: 'initial-pass-1',
+});
+
+describe('Charity employees (e2e)', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const send = (
+    method: 'get' | 'post' | 'patch',
+    path: string,
+    cookie: string,
+    body?: object,
+  ) => t.http()[method](`/api${path}`).set('Cookie', cookie).send(body);
+
+  async function ownerOfNewCharity() {
+    const charity = await createCharity(t.prisma);
+    const owner = await createUser(t.prisma, {
+      role: 'charity_owner',
+      charityId: charity.id,
+    });
+    return {
+      charity,
+      owner,
+      cookie: await login(t, owner.username),
+      users: `/charities/${charity.id}/users`,
+    };
+  }
+
+  it('lets an owner add, edit, deactivate and reactivate an employee', async () => {
+    const { owner, charity, cookie, users } = await ownerOfNewCharity();
+    const body = newEmployee();
+    const { id } = (await send('post', users, cookie, body).expect(201)).body;
+
+    const listed = (await send('get', users, cookie).expect(200)).body;
+    expect(listed.map((u: { id: string }) => u.id)).toEqual([owner.id, id]);
+    expect(listed[1]).toMatchObject({
+      phone: '012 3333 2222',
+      role: 'charity_employee',
+      mustChangePassword: true,
+    });
+    expect(listed[1].passwordHash).toBeUndefined();
+    const saved = await t.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(saved).toMatchObject({
+      charityId: charity.id,
+      createdById: owner.id,
+    });
+
+    await send('patch', `/users/${id}`, cookie, {
+      fullName: 'منى علي',
+    }).expect(204);
+    await send('patch', `/users/${id}`, cookie, {
+      fullName: 'منى علي',
+    }).expect(204); // no change, no entry
+    await send('post', `/users/${id}/deactivate`, cookie).expect(204);
+    await t
+      .http()
+      .post('/api/auth/login')
+      .send({ username: body.username, password: body.password })
+      .expect(401);
+    await send('post', `/users/${id}/activate`, cookie).expect(204);
+    await login(t, body.username, body.password);
+
+    const actions = await t.prisma.auditLog.findMany({
+      where: { entityId: id, actorId: owner.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(actions.map((a) => a.action)).toEqual([
+      'user.created',
+      'user.updated',
+      'user.deactivated',
+      'user.activated',
+    ]);
+  });
+
+  it('ignores a role or charity sent by the client', async () => {
+    const mine = await ownerOfNewCharity();
+    const other = await createCharity(t.prisma);
+    const res = await send('post', mine.users, mine.cookie, {
+      ...newEmployee(),
+      role: 'super_admin',
+      charityId: other.id,
+    });
+    if (res.status === 201) {
+      const saved = await t.prisma.user.findUniqueOrThrow({
+        where: { id: res.body.id },
+      });
+      expect(saved.role).toBe('charity_employee');
+      expect(saved.charityId).toBe(mine.charity.id);
+    } else expect(res.status).toBe(400);
+  });
+
+  it('keeps an owner inside their own charity', async () => {
+    const mine = await ownerOfNewCharity();
+    const other = await ownerOfNewCharity();
+    const theirs = await createUser(t.prisma, {
+      role: 'charity_employee',
+      charityId: other.charity.id,
+    });
+    await send('get', other.users, mine.cookie).expect(404);
+    await send('post', other.users, mine.cookie, newEmployee()).expect(404);
+    await send('patch', `/users/${theirs.id}`, mine.cookie, {
+      fullName: 'x',
+    }).expect(404);
+    // An owner's own account is the administration's to change
+    await send('patch', `/users/${mine.owner.id}`, mine.cookie, {
+      fullName: 'x',
+    }).expect(403);
+  });
+
+  it('refuses employees and admins without the permission', async () => {
+    const { charity, users } = await ownerOfNewCharity();
+    const employee = await createUser(t.prisma, {
+      role: 'charity_employee',
+      charityId: charity.id,
+    });
+    const admin = await createUser(t.prisma, { role: 'admin' });
+    for (const { username } of [employee, admin]) {
+      const cookie = await login(t, username);
+      await send('get', users, cookie).expect(403);
+      await send('post', users, cookie, newEmployee()).expect(403);
+      await send('patch', `/users/${employee.id}`, cookie, {
+        fullName: 'x',
+      }).expect(403);
+    }
+  });
+
+  it('lets an admin who manages charities add employees to any charity', async () => {
+    const { users, owner } = await ownerOfNewCharity();
+    const admin = await createUser(t.prisma, {
+      role: 'admin',
+      grants: ['charities_manage'],
+    });
+    const cookie = await login(t, admin.username);
+    const body = newEmployee();
+    await send('post', users, cookie, body).expect(201);
+    const taken = await send('post', users, cookie, body).expect(409);
+    expect(taken.body.details).toEqual({ field: 'username' });
+    await send('patch', `/users/${owner.id}`, cookie, {
+      phone: '010 1111 2222',
+    }).expect(204);
+    await send(
+      'post',
+      `/charities/${randomUUID()}/users`,
+      cookie,
+      newEmployee(),
+    ).expect(404);
+  });
+});

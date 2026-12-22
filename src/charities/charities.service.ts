@@ -5,7 +5,11 @@ import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
 import type { CharityStatus } from '../generated/prisma/enums.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import { UsersService } from '../users/users.service.js';
+import {
+  CHARITY_USER_ORDER,
+  CHARITY_USER_SELECT,
+  UsersService,
+} from '../users/users.service.js';
 import type { CreateCharity, UpdateCharity } from './charities.schemas.js';
 
 @Injectable()
@@ -57,20 +61,7 @@ export class CharitiesService {
         address: true,
         status: true,
         createdAt: true,
-        users: {
-          // Enum order puts the owner before employees
-          orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
-          select: {
-            id: true,
-            fullName: true,
-            username: true,
-            phone: true,
-            role: true,
-            isActive: true,
-            mustChangePassword: true,
-            lastLoginAt: true,
-          },
-        },
+        users: { orderBy: CHARITY_USER_ORDER, select: CHARITY_USER_SELECT },
       },
     });
     if (!charity) throw AppError.notFound('Charity');

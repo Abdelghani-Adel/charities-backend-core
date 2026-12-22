@@ -1,13 +1,12 @@
 import { z } from 'zod';
-import { PASSWORD_MAX_LENGTH } from '../auth/password.service.js';
 import {
   optionalEmail,
   optionalText,
   phone,
   requiredText,
   toLatinDigits,
-  username,
 } from '../common/fields.js';
+import { newUserSchema } from '../users/users.schemas.js';
 
 const profile = z.object({
   nameAr: requiredText(200),
@@ -21,12 +20,7 @@ const profile = z.object({
 });
 
 export const createCharitySchema = profile.extend({
-  owner: z.object({
-    fullName: requiredText(200),
-    phone,
-    username,
-    password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
-  }),
+  owner: newUserSchema,
 });
 export type CreateCharity = z.infer<typeof createCharitySchema>;
 
