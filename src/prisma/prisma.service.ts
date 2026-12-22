@@ -1,13 +1,13 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { AppConfig } from '../config/config.module.js';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { createAdapter } from './adapter.js';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(config: AppConfig) {
     super({
-      adapter: new PrismaPg({ connectionString: config.env.DATABASE_URL }),
+      adapter: createAdapter(config.env.DATABASE_URL),
     });
   }
 
