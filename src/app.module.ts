@@ -8,6 +8,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CharitiesModule } from './charities/charities.module.js';
 import { AllExceptionsFilter } from './common/errors/all-exceptions.filter.js';
 import { originCheck } from './common/origin-check.middleware.js';
 import { requestContextMiddleware } from './common/request-context.js';
@@ -15,6 +16,7 @@ import { validationPipe } from './common/validation.js';
 import { AppConfig, ConfigModule } from './config/config.module.js';
 import { HealthController } from './health/health.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
@@ -53,6 +55,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
     PrismaModule,
     AuditModule,
     AuthModule,
+    UsersModule,
+    CharitiesModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+/** Arabic keyboards type ٠-٩ (or ۰-۹); store and compare plain 0-9. */
+export const toLatinDigits = (value: string) =>
+  value
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+
+const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
+
+/** Building blocks shared by request schemas. Optional ones turn '' into null and keep undefined. */
+export const requiredText = (max: number) => z.string().trim().min(1).max(max);
+
+export const optionalText = (max: number) =>
+  z.string().trim().max(max).nullish().transform(emptyToNull);
+
+export const phone = z
+  .string()
+  .transform((v) => toLatinDigits(v).trim())
+  .pipe(z.string().regex(PHONE));
+
+export const optionalEmail = z
+  .union([z.literal(''), z.email().max(200)])
+  .nullish()
+  .transform(emptyToNull);
+
+/** Sign-in names: lower-case Latin letters, digits, dot, dash and underscore. */
+export const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9._-]{2,49}$/);
+
+export const idParam = z.uuid();
+
+function emptyToNull(value: string | null | undefined) {
+  return value === undefined ? undefined : value || null;
+}
