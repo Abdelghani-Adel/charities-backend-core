@@ -6,12 +6,14 @@ import {
   Param,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { z } from 'zod';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { GRANTABLE_PERMISSIONS } from '../auth/permissions.js';
 import { idParam } from '../common/fields.js';
+import { type PageQuery, pageSchema } from '../common/paging.js';
 import { AdminsService } from './admins.service.js';
 import { newUserSchema } from './users.schemas.js';
 
@@ -29,8 +31,8 @@ export class AdminsController {
   constructor(private readonly admins: AdminsService) {}
 
   @Get()
-  list() {
-    return this.admins.list();
+  list(@Query({ schema: pageSchema }) { page }: PageQuery) {
+    return this.admins.list(page);
   }
 
   @Post()

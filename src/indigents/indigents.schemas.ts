@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageParam } from '../common/paging.js';
 import {
   optionalText,
   requiredText,
@@ -90,8 +91,6 @@ export function toIndigentData(input: IndigentInput) {
 
 export const lookupSchema = z.object({ nationalId });
 
-const page = z.coerce.number().int().min(1).max(100_000).default(1);
-
 export const searchSchema = z.object({
   /** Part of a name, the start of a National ID, or a phone */
   q: z.string().trim().max(200).default(''),
@@ -100,19 +99,13 @@ export const searchSchema = z.object({
   typeId: z.uuid().optional(),
   /** Only people the caller's own charity has given aid to */
   served: z.boolean().default(false),
-  page,
+  page: pageParam,
 });
 export type IndigentSearch = z.infer<typeof searchSchema>;
 
-export const PAGE_SIZE = 25;
-export const paging = (n: number) => ({
-  skip: (n - 1) * PAGE_SIZE,
-  take: PAGE_SIZE,
-});
-
 export const requestListSchema = z.object({
   status: z.enum(IndigentRequestStatus).optional(),
-  page,
+  page: pageParam,
 });
 export type RequestList = z.infer<typeof requestListSchema>;
 

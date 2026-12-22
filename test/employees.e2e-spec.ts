@@ -49,7 +49,9 @@ describe('Charity employees (e2e)', () => {
     const body = newEmployee();
     const { id } = (await send('post', users, cookie, body).expect(201)).body;
 
-    const listed = (await send('get', users, cookie).expect(200)).body;
+    const page = (await send('get', users, cookie).expect(200)).body;
+    expect(page).toMatchObject({ total: 2, pageSize: 25 });
+    const listed = page.items;
     expect(listed.map((u: { id: string }) => u.id)).toEqual([owner.id, id]);
     expect(listed[1]).toMatchObject({
       phone: '012 3333 2222',

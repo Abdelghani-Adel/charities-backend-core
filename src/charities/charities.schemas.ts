@@ -6,7 +6,14 @@ import {
   requiredText,
   toLatinDigits,
 } from '../common/fields.js';
+import { pageSchema } from '../common/paging.js';
 import { newUserSchema } from '../users/users.schemas.js';
+
+export const charityListSchema = pageSchema.extend({
+  /** Part of a name or of the license number */
+  q: z.string().trim().max(200).default(''),
+});
+export type CharityList = z.infer<typeof charityListSchema>;
 
 const profile = z.object({
   nameAr: requiredText(200),

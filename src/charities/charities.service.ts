@@ -3,15 +3,23 @@ import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
+import { searchKey } from '../common/fields.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { CharityStatus } from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import {
-  CHARITY_USER_ORDER,
-  CHARITY_USER_SELECT,
-  UsersService,
-} from '../users/users.service.js';
-import type { CreateCharity, UpdateCharity } from './charities.schemas.js';
+import { UsersService } from '../users/users.service.js';
+import type {
+  CharityList,
+  CreateCharity,
+  UpdateCharity,
+} from './charities.schemas.js';
+
+const ORDER = [
+  { nameAr: 'asc' },
+  { id: 'asc' },
+] satisfies Prisma.CharityOrderByWithRelationInput[];
 
 @Injectable()
 export class CharitiesService {
@@ -23,10 +31,42 @@ export class CharitiesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Every charity. A city has tens of them, so the list is not paged. */
-  async list() {
+  options() {
+    return this.prisma.charity.findMany({
+      orderBy: ORDER,
+      select: { id: true, nameAr: true, nameEn: true },
+    });
+  }
+
+  async list({ q, page }: CharityList) {
+    const where = q ? { id: { in: await this.matching(q) } } : {};
+    const [total, rows] = await Promise.all([
+      this.prisma.charity.count({ where }),
+      this.page(where, page),
+    ]);
+    return { total, pageSize: PAGE_SIZE, items: rows };
+  }
+
+  /** Compared here, not in SQL, to fold Arabic spellings; a city has tens of charities. */
+  private async matching(q: string) {
+    const wanted = searchKey(q);
+    const all = await this.prisma.charity.findMany({
+      select: { id: true, nameAr: true, nameEn: true, licenseNumber: true },
+    });
+    return all
+      .filter((c) =>
+        [c.nameAr, c.nameEn ?? '', c.licenseNumber].some((text) =>
+          searchKey(text).includes(wanted),
+        ),
+      )
+      .map((c) => c.id);
+  }
+
+  private async page(where: Prisma.CharityWhereInput, page: number) {
     const rows = await this.prisma.charity.findMany({
-      orderBy: { nameAr: 'asc' },
+      where,
+      orderBy: ORDER,
+      ...paging(page),
       select: {
         id: true,
         nameAr: true,
@@ -64,7 +104,6 @@ export class CharitiesService {
         address: true,
         status: true,
         createdAt: true,
-        users: { orderBy: CHARITY_USER_ORDER, select: CHARITY_USER_SELECT },
       },
     });
     if (!charity) throw AppError.notFound('Charity');

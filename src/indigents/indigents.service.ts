@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { AppError } from '../common/errors/app-error.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
 import { searchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ListsService } from '../lists/lists.service.js';
@@ -10,8 +11,6 @@ import {
   type IndigentInput,
   type IndigentSearch,
   normalizePhone,
-  PAGE_SIZE,
-  paging,
   toIndigentData,
 } from './indigents.schemas.js';
 

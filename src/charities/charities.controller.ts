@@ -6,11 +6,14 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import {
+  type CharityList,
+  charityListSchema,
   type CreateCharity,
   createCharitySchema,
   type UpdateCharity,
@@ -25,8 +28,14 @@ export class CharitiesController {
   constructor(private readonly charities: CharitiesService) {}
 
   @Get()
-  list() {
-    return this.charities.list();
+  list(@Query({ schema: charityListSchema }) query: CharityList) {
+    return this.charities.list(query);
+  }
+
+  /** Every charity by name, for choosing one in a form. */
+  @Get('options')
+  options() {
+    return this.charities.options();
   }
 
   @Get(':id')

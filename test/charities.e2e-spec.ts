@@ -74,19 +74,25 @@ describe('Charities and their users (e2e)', () => {
       phone: '065 344 1122',
       district: { id: districtId, nameAr: 'الدهار' },
       status: 'active',
-      users: [
-        {
-          username: body.owner.username.toLowerCase(),
-          role: 'charity_owner',
-          mustChangePassword: true,
-        },
-      ],
     });
-    expect(charity.users[0].passwordHash).toBeUndefined();
-    const listed = (await get('/charities').expect(200)).body;
-    expect(listed).toContainEqual(
-      expect.objectContaining({ id, ownerName: 'إيمان عادل', userCount: 1 }),
-    );
+    const users = (await get(`/charities/${id}/users`).expect(200)).body.items;
+    expect(users).toEqual([
+      expect.objectContaining({
+        username: body.owner.username.toLowerCase(),
+        role: 'charity_owner',
+        mustChangePassword: true,
+      }),
+    ]);
+    expect(users[0].passwordHash).toBeUndefined();
+    const search = (q: string) =>
+      get(`/charities?q=${encodeURIComponent(q)}`).expect(200);
+    const listed = (await search(body.licenseNumber)).body;
+    expect(listed).toMatchObject({
+      total: 1,
+      items: [{ id, ownerName: 'إيمان عادل', userCount: 1 }],
+    });
+    const options = (await get('/charities/options').expect(200)).body;
+    expect(options.map((c: { id: string }) => c.id)).toContain(id);
 
     const signedIn = await t
       .http()
@@ -97,9 +103,30 @@ describe('Charities and their users (e2e)', () => {
 
     expect(await actionsOn(id)).toEqual(['charity.created']);
     const entry = await t.prisma.auditLog.findFirstOrThrow({
-      where: { entityId: charity.users[0].id, action: 'user.created' },
+      where: { entityId: users[0].id, action: 'user.created' },
     });
     expect(JSON.stringify(entry.after)).not.toContain(body.owner.password);
+  });
+
+  it('pages the list, and finds a name whichever way it is spelled', async () => {
+    const tag = randomUUID().slice(0, 8);
+    await t.prisma.charity.createMany({
+      data: Array.from({ length: 26 }, (_, i) => ({
+        nameAr: `جمعية الأمل ${tag} ${i}`,
+        licenseNumber: `${tag}-${i}`,
+      })),
+    });
+    const q = encodeURIComponent(`الامل ${tag}`);
+    const pages = await Promise.all(
+      [1, 2, 3].map((page) =>
+        get(`/charities?q=${q}&page=${page}`).expect(200),
+      ),
+    );
+    expect(pages.map((p) => p.body.items.length)).toEqual([25, 1, 0]);
+    expect(pages[0].body.total).toBe(26);
+    const ids = pages.flatMap((p) => p.body.items).map((c) => c.id);
+    expect(new Set(ids).size).toBe(26);
+    await get('/charities?page=0').expect(400);
   });
 
   it('refuses a taken license number or username, and leaves nothing behind', async () => {

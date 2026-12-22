@@ -7,12 +7,9 @@ import {
   grantFor,
 } from '../auth/permissions.js';
 import { AppError } from '../common/errors/app-error.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import {
-  CHARITY_USER_SELECT,
-  type NewUser,
-  UsersService,
-} from './users.service.js';
+import { type NewUser, USER_SELECT, UsersService } from './users.service.js';
 
 @Injectable()
 export class AdminsService {
@@ -22,21 +19,29 @@ export class AdminsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list() {
-    const rows = await this.prisma.user.findMany({
-      where: { role: 'admin' },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        ...CHARITY_USER_SELECT,
-        permissions: { select: { permission: true } },
-      },
-    });
-    return rows.map(({ permissions, ...user }) => ({
-      ...user,
-      permissions: permissions.map(
-        (p) => ADMIN_GRANT_TO_PERMISSION[p.permission],
-      ),
-    }));
+  async list(page: number) {
+    const [total, rows] = await Promise.all([
+      this.prisma.user.count({ where: { role: 'admin' } }),
+      this.prisma.user.findMany({
+        where: { role: 'admin' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        ...paging(page),
+        select: {
+          ...USER_SELECT,
+          permissions: { select: { permission: true } },
+        },
+      }),
+    ]);
+    return {
+      total,
+      pageSize: PAGE_SIZE,
+      items: rows.map(({ permissions, ...user }) => ({
+        ...user,
+        permissions: permissions.map(
+          (p) => ADMIN_GRANT_TO_PERMISSION[p.permission],
+        ),
+      })),
+    };
   }
 
   async create(

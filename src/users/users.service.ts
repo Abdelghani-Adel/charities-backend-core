@@ -5,12 +5,13 @@ import { PasswordService } from '../auth/password.service.js';
 import { assertCanActOnUser, charityScope } from '../auth/policies.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 
-/** What the people who manage a charity's accounts see of each one. */
-export const CHARITY_USER_SELECT = {
+/** What the people who manage accounts see of each one. */
+export const USER_SELECT = {
   id: true,
   fullName: true,
   username: true,
@@ -20,12 +21,6 @@ export const CHARITY_USER_SELECT = {
   mustChangePassword: true,
   lastLoginAt: true,
 } satisfies Prisma.UserSelect;
-
-/** Enum order puts the owner before employees. */
-export const CHARITY_USER_ORDER = [
-  { role: 'asc' },
-  { createdAt: 'asc' },
-] satisfies Prisma.UserOrderByWithRelationInput[];
 
 export interface NewUser {
   fullName: string;
@@ -45,13 +40,19 @@ export class UsersService {
     private readonly audit: AuditService,
   ) {}
 
-  async listForCharity(actor: Actor, charityId: string) {
+  async listForCharity(actor: Actor, charityId: string, page: number) {
     await this.assertCharityInReach(actor, charityId);
-    return this.prisma.user.findMany({
-      where: { charityId },
-      orderBy: CHARITY_USER_ORDER,
-      select: CHARITY_USER_SELECT,
-    });
+    const [total, items] = await Promise.all([
+      this.prisma.user.count({ where: { charityId } }),
+      this.prisma.user.findMany({
+        where: { charityId },
+        // Enum order puts the owner before employees
+        orderBy: [{ role: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        ...paging(page),
+        select: USER_SELECT,
+      }),
+    ]);
+    return { total, pageSize: PAGE_SIZE, items };
   }
 
   /** Adds an employee: owners to their own charity, platform admins to any (FR-B4). */

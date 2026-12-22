@@ -140,8 +140,14 @@ describe('Managed lists and admins (e2e)', () => {
   it('lets the super admin create admins and change what they may do at once', async () => {
     const body = newAdmin(['lists.manage']);
     const { id } = (await post('/admins', superAdmin, body).expect(201)).body;
-    const listed = (await get('/admins', superAdmin).expect(200)).body;
-    const row = listed.find((a: { id: string }) => a.id === id);
+    // Newest last, and the shared test database keeps admins of earlier runs
+    const { total, pageSize } = (await get('/admins', superAdmin).expect(200))
+      .body;
+    const lastPage = Math.ceil(total / pageSize);
+    const listed = (
+      await get(`/admins?page=${lastPage}`, superAdmin).expect(200)
+    ).body;
+    const row = listed.items.find((a: { id: string }) => a.id === id);
     expect(row).toMatchObject({
       username: body.username,
       permissions: ['lists.manage'],

@@ -3,16 +3,12 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { charityScope } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { IndigentRequestStatus } from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import {
-  type IndigentInput,
-  PAGE_SIZE,
-  paging,
-  type RequestList,
-} from './indigents.schemas.js';
+import { type IndigentInput, type RequestList } from './indigents.schemas.js';
 import { IndigentsService } from './indigents.service.js';
 import { readNationalId } from './national-id.js';
 

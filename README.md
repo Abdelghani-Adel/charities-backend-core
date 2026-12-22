@@ -36,6 +36,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - Who holds which permission lives in one place: `src/auth/permissions.ts`. Who may act on which user lives in `src/auth/policies.ts`, with `charityScope(actor)` for charity-owned queries.
 - Every change records an audit entry through `AuditService.record(entry, tx)` inside the same transaction. The `audit_logs` table rejects UPDATE and DELETE.
 - Errors always come back as `{ statusCode, code, message, details? }`; codes are listed in `src/common/errors/app-error.ts`.
+- Every list is paged: take `pageParam` in the query schema, use `paging(page)` and answer `{ total, pageSize, items }` (`src/common/paging.ts`). End `orderBy` with `id` so pages never overlap. Whole lists are only for filling dropdowns (`/lists`, `/charities/options`).
 
 ## Indigent registry
 

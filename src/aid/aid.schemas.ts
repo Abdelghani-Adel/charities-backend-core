@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageParam } from '../common/paging.js';
 import { optionalText } from '../common/fields.js';
 import { AidVisibility } from '../generated/prisma/enums.js';
 
@@ -33,11 +34,9 @@ export const recordAidSchema = z.object({
 });
 export type RecordAid = z.infer<typeof recordAidSchema>;
 
-const page = z.coerce.number().int().min(1).max(100_000).default(1);
-
 export const historySchema = z.object({
   categoryId: z.uuid().optional(),
-  page,
+  page: pageParam,
 });
 export type AidHistory = z.infer<typeof historySchema>;
 

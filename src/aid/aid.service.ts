@@ -5,7 +5,7 @@ import { type Actor, isCharityRole } from '../auth/actor.js';
 import { visibleAid } from '../auth/policies.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { PAGE_SIZE, paging } from '../indigents/indigents.schemas.js';
+import { PAGE_SIZE, paging } from '../common/paging.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type { AidHistory, AidList, RecordAid } from './aid.schemas.js';
 
