@@ -4,6 +4,7 @@ import type { Actor } from '../auth/actor.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
 import type { CharityStatus } from '../generated/prisma/enums.js';
+import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import {
   CHARITY_USER_ORDER,
@@ -18,6 +19,7 @@ export class CharitiesService {
     private readonly prisma: PrismaService,
     private readonly users: UsersService,
     private readonly sessions: SessionService,
+    private readonly lists: ListsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -31,6 +33,7 @@ export class CharitiesService {
         nameEn: true,
         licenseNumber: true,
         status: true,
+        district: { select: { nameAr: true, nameEn: true } },
         users: {
           where: { role: 'charity_owner' },
           orderBy: { createdAt: 'asc' },
@@ -57,7 +60,7 @@ export class CharitiesService {
         licenseNumber: true,
         phone: true,
         email: true,
-        area: true,
+        district: { select: { id: true, nameAr: true, nameEn: true } },
         address: true,
         status: true,
         createdAt: true,
@@ -72,6 +75,7 @@ export class CharitiesService {
   async create(actor: Actor, { owner, ...profile }: CreateCharity) {
     return this.prisma.$transaction(async (tx) => {
       await this.assertLicenseFree(profile.licenseNumber, tx);
+      await this.lists.assertOffered(profile, tx);
       const charity = await tx.charity.create({
         data: { ...profile, createdById: actor.id },
       });
@@ -104,6 +108,8 @@ export class CharitiesService {
       if (!changed.length) return;
       if (changed.includes('licenseNumber'))
         await this.assertLicenseFree(input.licenseNumber!, tx);
+      if (changed.includes('districtId'))
+        await this.lists.assertOffered(input, tx);
 
       const pick = (from: UpdateCharity) =>
         Object.fromEntries(changed.map((key) => [key, from[key]]));

@@ -16,22 +16,32 @@ export const PERMISSIONS = [
   /** Super admin only: adds a whole list without a request per person */
   'indigents.import',
   'abuse.moderate',
-  'categories.manage',
+  /** Areas, indigent types and aid categories */
+  'lists.manage',
   'reports.view_all',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 /** Admin permission sets as stored in the database → the permission they grant. */
-export const ADMIN_GRANT_TO_PERMISSION: Record<AdminPermissionKey, Permission> =
-  {
-    [AdminPermissionKey.charities_manage]: 'charities.manage',
-    [AdminPermissionKey.indigents_review]: 'indigents.review',
-    [AdminPermissionKey.abuse_moderate]: 'abuse.moderate',
-    [AdminPermissionKey.categories_manage]: 'categories.manage',
-    [AdminPermissionKey.reports_view_all]: 'reports.view_all',
-    [AdminPermissionKey.users_reset_password]: 'users.reset_password',
-    [AdminPermissionKey.audit_view]: 'audit.view',
-  };
+export const ADMIN_GRANT_TO_PERMISSION = {
+  [AdminPermissionKey.charities_manage]: 'charities.manage',
+  [AdminPermissionKey.indigents_review]: 'indigents.review',
+  [AdminPermissionKey.abuse_moderate]: 'abuse.moderate',
+  [AdminPermissionKey.lists_manage]: 'lists.manage',
+  [AdminPermissionKey.reports_view_all]: 'reports.view_all',
+  [AdminPermissionKey.users_reset_password]: 'users.reset_password',
+  [AdminPermissionKey.audit_view]: 'audit.view',
+} as const satisfies Record<AdminPermissionKey, Permission>;
+
+export type GrantablePermission =
+  (typeof ADMIN_GRANT_TO_PERMISSION)[AdminPermissionKey];
+export const GRANTABLE_PERMISSIONS = Object.values(ADMIN_GRANT_TO_PERMISSION);
+
+/** The stored set behind a permission: the reverse of the map above. */
+export const grantFor = (permission: GrantablePermission) =>
+  Object.values(AdminPermissionKey).find(
+    (key) => ADMIN_GRANT_TO_PERMISSION[key] === permission,
+  )!;
 
 const CHARITY_OWNER: Permission[] = [
   'indigents.search',

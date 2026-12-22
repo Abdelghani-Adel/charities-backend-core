@@ -6,7 +6,10 @@ import {
   createTestApp,
   createUser,
   login,
+  startingChoices,
 } from './helpers.js';
+
+let districtId: string;
 
 const newCharity = () => ({
   nameAr: 'جمعية الرحمة',
@@ -14,6 +17,7 @@ const newCharity = () => ({
   licenseNumber: `L-${randomUUID()}`,
   phone: '٠٦٥ ٣٤٤ ١١٢٢',
   email: 'info@example.org',
+  districtId,
   owner: {
     fullName: 'إيمان عادل',
     phone: '010 9999 4444',
@@ -33,6 +37,7 @@ describe('Charities and their users (e2e)', () => {
       grants: ['charities_manage', 'users_reset_password'],
     });
     admin = await login(t, user.username);
+    ({ districtId } = await startingChoices(t.prisma));
   });
   afterAll(async () => {
     await t.app.close();
@@ -67,6 +72,7 @@ describe('Charities and their users (e2e)', () => {
     expect(charity).toMatchObject({
       nameEn: null,
       phone: '065 344 1122',
+      district: { id: districtId, nameAr: 'الدهار' },
       status: 'active',
       users: [
         {
@@ -141,16 +147,16 @@ describe('Charities and their users (e2e)', () => {
         .set('Cookie', admin)
         .send(body)
         .expect(204);
-    await patch({ nameAr: charity.nameAr, area: 'الكوثر' });
-    await patch({ area: 'الكوثر' }); // no change, no entry
-    await patch({ area: '' });
+    await patch({ nameAr: charity.nameAr, districtId });
+    await patch({ districtId }); // no change, no entry
+    await patch({ address: 'شارع النصر' });
     const entries = await t.prisma.auditLog.findMany({
       where: { entityId: charity.id, action: 'charity.updated' },
       orderBy: { createdAt: 'asc' },
     });
     expect(entries.map((e) => [e.before, e.after])).toEqual([
-      [{ area: null }, { area: 'الكوثر' }],
-      [{ area: 'الكوثر' }, { area: null }],
+      [{ districtId: null }, { districtId }],
+      [{ address: null }, { address: 'شارع النصر' }],
     ]);
   });
 

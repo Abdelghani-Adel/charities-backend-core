@@ -27,7 +27,7 @@ enum AdminPermissionKey {
   charities_manage     @map("charities.manage")
   indigents_review     @map("indigents.review")
   abuse_moderate       @map("abuse.moderate")
-  categories_manage    @map("categories.manage")
+  lists_manage         @map("lists.manage")
   reports_view_all     @map("reports.view_all")
   users_reset_password @map("users.reset_password")
   audit_view           @map("audit.view")
@@ -113,8 +113,8 @@ model Charity {
   nameAr            String        @map("name_ar")
   nameEn            String?       @map("name_en")
   licenseNumber     String        @unique @map("license_number")
+  districtId        String?       @map("district_id") @db.Uuid
   address           String?
-  area              String?
   phone             String?
   email             String?
   logoFileKey       String?       @map("logo_file_key")
@@ -124,6 +124,7 @@ model Charity {
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
+  district         District?         @relation(fields: [districtId], references: [id])
   users            User[]            @relation("CharityUsers")
   requests         IndigentRequest[]
   aid              Aid[]
@@ -133,6 +134,53 @@ model Charity {
   createdIndigents Indigent[]
 
   @@map("charities")
+}
+
+// ─── Lists the platform manages ──────────────────────────────────────────────
+// Entries are switched off, not deleted, so old records keep their meaning.
+// name_key is nameAr with spelling variants folded (searchKey): one entry per name.
+
+/// Neighbourhoods of the city, for charities and indigents.
+model District {
+  id        String   @id @default(uuid()) @db.Uuid
+  nameAr    String   @map("name_ar")
+  nameEn    String?  @map("name_en")
+  nameKey   String   @unique @map("name_key")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  charities Charity[]
+  indigents Indigent[]
+
+  @@map("districts")
+}
+
+/// Why someone needs help: widows, debtors and so on. A person may have several.
+model IndigentType {
+  id        String   @id @default(uuid()) @db.Uuid
+  nameAr    String   @map("name_ar")
+  nameEn    String?  @map("name_en")
+  nameKey   String   @unique @map("name_key")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  indigents IndigentTypeLink[]
+
+  @@map("indigent_types")
+}
+
+model IndigentTypeLink {
+  indigentId String @map("indigent_id") @db.Uuid
+  typeId     String @map("type_id") @db.Uuid
+
+  indigent Indigent     @relation(fields: [indigentId], references: [id])
+  type     IndigentType @relation(fields: [typeId], references: [id])
+
+  @@id([indigentId, typeId])
+  @@index([typeId])
+  @@map("indigent_type_links")
 }
 
 // ─── Indigent registry ───────────────────────────────────────────────────────
@@ -158,8 +206,8 @@ model Indigent {
   birthDate          DateTime       @map("birth_date") @db.Date
   gender             Gender
   phones             String[]
+  districtId         String?        @map("district_id") @db.Uuid
   address            String?
-  area               String?
   maritalStatus      String?        @map("marital_status")
   dependentsCount    Int?           @map("dependents_count")
   occupation         String?
@@ -175,12 +223,15 @@ model Indigent {
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
-  createdByCharity Charity?          @relation(fields: [createdByCharityId], references: [id])
+  district         District?          @relation(fields: [districtId], references: [id])
+  types            IndigentTypeLink[]
+  createdByCharity Charity?           @relation(fields: [createdByCharityId], references: [id])
   requests         IndigentRequest[]
   aid              Aid[]
   abuseReports     AbuseReport[]
   fundraisingCases FundraisingCase[]
 
+  @@index([districtId])
   @@map("indigents")
 }
 
@@ -234,6 +285,7 @@ model AidCategory {
   id                  String   @id @default(uuid()) @db.Uuid
   nameAr              String   @map("name_ar")
   nameEn              String?  @map("name_en")
+  nameKey             String   @unique @map("name_key")
   unitType            UnitType @map("unit_type")
   duplicateWindowDays Int      @default(30) @map("duplicate_window_days")
   isActive            Boolean  @default(true) @map("is_active")

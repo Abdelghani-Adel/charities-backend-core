@@ -56,7 +56,7 @@ const matrix: Array<
     { super: true, admin: 'grant', owner: false, employee: false },
   ],
   [
-    'categories.manage',
+    'lists.manage',
     { super: true, admin: 'grant', owner: false, employee: false },
   ],
   [
@@ -71,7 +71,7 @@ describe('effectivePermissions', () => {
     'charities_manage',
     'indigents_review',
     'abuse_moderate',
-    'categories_manage',
+    'lists_manage',
     'reports_view_all',
     'users_reset_password',
     'audit_view',

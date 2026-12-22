@@ -81,6 +81,40 @@ export async function createUser(
   return user;
 }
 
+/** Ids of the entries every database starts with. */
+export async function startingChoices(prisma: PrismaService) {
+  const district = await prisma.district.findUniqueOrThrow({
+    where: { nameKey: 'الدهار' },
+  });
+  const type = await prisma.indigentType.findUniqueOrThrow({
+    where: { nameKey: 'ارامل' },
+  });
+  return { districtId: district.id, typeIds: [type.id] };
+}
+
+/** Signs in as the super admin. Only one may exist, so an existing one gets the test password. */
+export async function loginSuperAdmin(t: TestApp) {
+  const existing = await t.prisma.user.findFirst({
+    where: { role: 'super_admin' },
+  });
+  if (!existing) {
+    const user = await createUser(t.prisma, { role: 'super_admin' });
+    return login(t, user.username);
+  }
+  passwordHash ??= argon2.hash(PASSWORD, { type: argon2.argon2id });
+  await t.prisma.user.update({
+    where: { id: existing.id },
+    data: {
+      passwordHash: await passwordHash,
+      mustChangePassword: false,
+      isActive: true,
+      failedLoginCount: 0,
+      lockedUntil: null,
+    },
+  });
+  return login(t, existing.username);
+}
+
 /** Signs in and returns the session cookie header to send back. */
 export async function login(t: TestApp, username: string, password = PASSWORD) {
   const res = await t

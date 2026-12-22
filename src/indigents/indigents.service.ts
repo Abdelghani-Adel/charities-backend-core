@@ -5,6 +5,7 @@ import { assertPlatformRole } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import { searchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import {
   type IndigentInput,
@@ -15,13 +16,19 @@ import {
   toIndigentData,
 } from './indigents.schemas.js';
 
+const NAMED = { id: true, nameAr: true, nameEn: true } as const;
+
 const ROW = {
   id: true,
   nationalId: true,
   fullName: true,
   birthDate: true,
   gender: true,
-  area: true,
+  district: { select: NAMED },
+  types: {
+    select: { type: { select: NAMED } },
+    orderBy: { type: { nameAr: 'asc' } },
+  },
   status: true,
   isFlagged: true,
 } satisfies Prisma.IndigentSelect;
@@ -42,12 +49,20 @@ const PROFILE = {
   createdByCharity: { select: { nameAr: true, nameEn: true } },
 } satisfies Prisma.IndigentSelect;
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
+/** Dates without a time, and the types without their link rows. */
+const toItem = <T extends { birthDate: Date; types: { type: unknown }[] }>(
+  row: T,
+) => ({
+  ...row,
+  birthDate: row.birthDate.toISOString().slice(0, 10),
+  types: row.types.map((link) => link.type as T['types'][number]['type']),
+});
 
 @Injectable()
 export class IndigentsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly lists: ListsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -63,7 +78,7 @@ export class IndigentsService {
     if (found) {
       return {
         result: 'found' as const,
-        indigent: { ...found, birthDate: dateOnly(found.birthDate) },
+        indigent: toItem(found),
       };
     }
     const open = await this.prisma.indigentRequest.findMany({
@@ -100,11 +115,16 @@ export class IndigentsService {
   }
 
   /** The registry list. Charities look people up by National ID only, so they cannot browse it by name. */
-  async search(actor: Actor, { q, status, page }: IndigentSearch) {
+  async search(
+    actor: Actor,
+    { q, status, districtId, typeId, page }: IndigentSearch,
+  ) {
     assertPlatformRole(actor);
     const digits = normalizePhone(q);
     const where: Prisma.IndigentWhereInput = {
       status,
+      districtId,
+      types: typeId ? { some: { typeId } } : undefined,
       ...(q && {
         OR: [
           { searchName: { contains: searchKey(q) } },
@@ -129,7 +149,7 @@ export class IndigentsService {
     return {
       total,
       pageSize: PAGE_SIZE,
-      items: rows.map((r) => ({ ...r, birthDate: dateOnly(r.birthDate) })),
+      items: rows.map(toItem),
     };
   }
 
@@ -140,8 +160,7 @@ export class IndigentsService {
     });
     if (!row) throw AppError.notFound('Indigent');
     return {
-      ...row,
-      birthDate: dateOnly(row.birthDate),
+      ...toItem(row),
       monthlyIncome: row.monthlyIncome?.toNumber() ?? null,
     };
   }
@@ -150,6 +169,7 @@ export class IndigentsService {
   async addDirectly(actor: Actor, input: IndigentInput) {
     return this.prisma.$transaction(async (tx) => {
       await this.assertFree(input.nationalId, tx);
+      await this.lists.assertOffered(input, tx);
       const id = await this.create(input, { approvedById: actor.id }, tx);
       return { id };
     });
@@ -161,7 +181,11 @@ export class IndigentsService {
     tx: Tx,
   ) {
     const { id } = await tx.indigent.create({
-      data: { ...toIndigentData(input), ...origin },
+      data: {
+        ...toIndigentData(input),
+        ...origin,
+        types: { create: input.typeIds.map((typeId) => ({ typeId })) },
+      },
       select: { id: true },
     });
     await this.audit.record(
@@ -182,6 +206,24 @@ export class IndigentsService {
         field: 'nationalId.registered',
       });
     }
+  }
+
+  /** The names behind a request's choices, off entries too. */
+  async namesOf({ districtId, typeIds }: IndigentInput) {
+    const [district, types] = await Promise.all([
+      districtId
+        ? this.prisma.district.findUnique({
+            where: { id: districtId },
+            select: NAMED,
+          })
+        : null,
+      this.prisma.indigentType.findMany({
+        where: { id: { in: typeIds } },
+        orderBy: { nameAr: 'asc' },
+        select: NAMED,
+      }),
+    ]);
+    return { district, types };
   }
 
   /** Neither registered nor waiting for review in another request. */

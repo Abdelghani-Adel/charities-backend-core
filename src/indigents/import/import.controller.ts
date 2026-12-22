@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import {
   Body,
   Controller,
@@ -17,6 +16,7 @@ import type { Actor } from '../../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../../auth/decorators.js';
 import { ImportService } from './import.service.js';
 import { badFile } from './read-sheet.js';
+import { TEMPLATES } from './template.js';
 
 /** Kept in memory only: the file itself is never stored. */
 const SpreadsheetUpload = () =>
@@ -46,14 +46,17 @@ export class ImportController {
   constructor(private readonly imports: ImportService) {}
 
   @Get('template/:format')
-  template(
+  async template(
     @Param('format', { schema: z.enum(['xlsx', 'csv']) }) format: string,
     @Res() res: Response,
   ) {
     const name = `indigents-template.${format}`;
-    res.download(name, name, {
-      root: join(import.meta.dirname, 'templates'),
-    });
+    if (format === 'xlsx') {
+      const file = await this.imports.template();
+      res.attachment(name).send(file);
+    } else {
+      res.download(name, name, { root: TEMPLATES });
+    }
   }
 
   @Post('check')

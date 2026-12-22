@@ -5,6 +5,7 @@ import { charityScope } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { IndigentRequestStatus } from '../generated/prisma/enums.js';
+import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import {
   type IndigentInput,
@@ -42,6 +43,7 @@ export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly indigents: IndigentsService,
+    private readonly lists: ListsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -97,7 +99,11 @@ export class RequestsService {
     const data = row.payload as unknown as IndigentInput;
     return {
       ...toItem(row),
-      data: { ...data, ...readNationalId(data.nationalId)! },
+      data: {
+        ...data,
+        ...readNationalId(data.nationalId)!,
+        ...(await this.indigents.namesOf(data)),
+      },
       similar:
         !isCharityRole(actor.role) && row.status === 'pending'
           ? await this.indigents.similarTo(data)
@@ -111,6 +117,7 @@ export class RequestsService {
     const { charityId } = actor;
     return this.prisma.$transaction(async (tx) => {
       await this.indigents.assertFree(input.nationalId, tx);
+      await this.lists.assertOffered(input, tx);
       const { id } = await tx.indigentRequest.create({
         data: {
           type: 'add',
@@ -132,6 +139,7 @@ export class RequestsService {
     await this.prisma.$transaction(async (tx) => {
       await this.move(own, 'changes_requested', tx, async () => {
         await this.indigents.assertFree(input.nationalId, tx);
+        await this.lists.assertOffered(input, tx);
         return {
           status: 'pending',
           nationalId: input.nationalId,

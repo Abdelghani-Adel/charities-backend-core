@@ -39,4 +39,10 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 
 - A charity's new person is an `indigent_requests` row until a reviewer approves it; only then does it enter `indigents`. Reviewers can also add directly.
 - National IDs, names and phones are looked up with POST bodies, never in URLs.
-- The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings.
+- The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings. `template.ts` writes the current areas and types into the Excel one when it is downloaded.
+
+## Managed lists
+
+- Areas (`districts`), indigent types and aid categories are edited in the app by whoever holds `lists.manage`: the super admin, and admins who were given it (`src/lists`).
+- Records point at an entry by id, so renaming one shows everywhere. Entries are switched off, never deleted.
+- The super admin creates admins and sets their permissions through `/admins`.

@@ -1,11 +1,13 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readSheet } from 'read-excel-file/node';
 import {
   type TestApp,
   createCharity,
   createTestApp,
   createUser,
   login,
+  loginSuperAdmin,
+  startingChoices,
 } from './helpers.js';
 
 /** A valid, almost surely unused National ID. */
@@ -16,11 +18,13 @@ const newId = () => {
 };
 const newPhone = () => `010${String(randomInt(1e8)).padStart(8, '0')}`;
 
+let choices: { districtId: string; typeIds: string[] };
+
 const person = (overrides: object = {}) => ({
   nationalId: newId(),
   fullName: 'نادية فتحي عبد الرحمن',
   phones: [newPhone()],
-  area: 'حي الدهار',
+  ...choices,
   address: '',
   maritalStatus: 'widowed',
   dependentsCount: 3,
@@ -49,24 +53,8 @@ describe('Indigent registry (e2e)', () => {
       charityId: (await createCharity(t.prisma)).id,
     });
 
-    // Only one super admin may exist, so borrow the role from whoever has it
-    const existing = await t.prisma.user.findFirst({
-      where: { role: 'super_admin' },
-    });
-    const user = existing
-      ? await t.prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            passwordHash: (await createUser(t.prisma, { role: 'admin' }))
-              .passwordHash,
-            mustChangePassword: false,
-            isActive: true,
-            failedLoginCount: 0,
-            lockedUntil: null,
-          },
-        })
-      : await createUser(t.prisma, { role: 'super_admin' });
-    superAdmin = await login(t, user.username);
+    superAdmin = await loginSuperAdmin(t);
+    choices = await startingChoices(t.prisma);
   });
   afterAll(async () => {
     await t.app.close();
@@ -115,6 +103,8 @@ describe('Indigent registry (e2e)', () => {
       birthDate: `19${body.nationalId.slice(1, 3)}-${body.nationalId.slice(3, 5)}-${body.nationalId.slice(5, 7)}`,
       monthlyIncome: 1200.5,
       address: null,
+      district: { id: choices.districtId, nameAr: 'الدهار' },
+      types: [{ id: choices.typeIds[0], nameAr: 'أرامل' }],
       status: 'active',
       createdByCharity: { nameAr: 'جمعية اختبار' },
     });
@@ -172,7 +162,11 @@ describe('Indigent registry (e2e)', () => {
     expect(seen).toMatchObject({
       status: 'rejected',
       reviewNote: 'مكرر',
-      data: { fullName: 'نادية فتحي عبد الرحمن علي' },
+      data: {
+        fullName: 'نادية فتحي عبد الرحمن علي',
+        district: { nameAr: 'الدهار' },
+        types: [{ nameAr: 'أرامل' }],
+      },
     });
     const listed = (
       await get('/indigent-requests?status=rejected', owner).expect(200)
@@ -221,6 +215,17 @@ describe('Indigent registry (e2e)', () => {
       status: 'moved',
     });
     expect(none.body.total).toBe(0);
+    const { districtId, typeIds } = choices;
+    const typeId = typeIds[0];
+    const filtered = { q: tag, districtId, typeId };
+    const both = await post('/indigents/search', reviewer, filtered);
+    expect(both.body.total).toBe(1);
+    const other = await t.prisma.district.findFirstOrThrow({
+      where: { id: { not: districtId } },
+    });
+    const elsewhere = { ...filtered, districtId: other.id };
+    const empty = await post('/indigents/search', reviewer, elsewhere);
+    expect(empty.body.total).toBe(0);
     await post('/indigents/search', owner, { q: tag }).expect(403);
   });
 
@@ -228,11 +233,17 @@ describe('Indigent registry (e2e)', () => {
     const bad = await post(
       '/indigent-requests',
       owner,
-      person({ nationalId: '29913013100118', phones: [], consentGiven: false }),
+      person({
+        nationalId: '29913013100118',
+        phones: [],
+        typeIds: [],
+        consentGiven: false,
+      }),
     ).expect(400);
     expect(bad.body.details.map((d: { path: string }) => d.path)).toEqual([
       'nationalId',
       'phones',
+      'typeIds',
       'consentGiven',
     ]);
     const id = await submit(person());
@@ -276,7 +287,7 @@ describe('Indigent registry (e2e)', () => {
       await submit(waiting);
       const fresh = newId();
       const line = (id: string, name = 'سعيد إبراهيم') =>
-        `${id},${name},1012345678,الكوثر,,متزوج,2,,"1,500",,\n`;
+        `${id},${name},1012345678,أرامل / فقراء,الدهار,,متزوج,2,,"1,500",,\n`;
       const file = Buffer.concat([
         await template('csv'),
         Buffer.from(
@@ -284,7 +295,8 @@ describe('Indigent registry (e2e)', () => {
             line(registered.nationalId, 'اسم آخر') +
             line(waiting.nationalId) +
             line(fresh) +
-            line('123'),
+            line('123') +
+            `${newId()},سعيد,,طلبة,المريخ\n`,
         ),
       ]);
 
@@ -295,7 +307,9 @@ describe('Indigent registry (e2e)', () => {
           { row: 4, reason: 'pending' },
           { row: 5, reason: 'repeated' },
           { row: 6, reason: 'invalid', problems: ['nationalId'] },
+          { row: 7, reason: 'invalid', problems: ['districtId', 'typeIds'] },
         ],
+        unknown: { districts: ['المريخ'], types: ['طلبة'] },
       };
       const checked = await upload('/check', file).expect(200);
       expect(checked.body).toMatchObject(expected);
@@ -310,13 +324,16 @@ describe('Indigent registry (e2e)', () => {
 
       const row = await t.prisma.indigent.findUniqueOrThrow({
         where: { nationalId: fresh },
+        include: { types: true },
       });
       expect(row).toMatchObject({
         phones: ['01012345678'],
         maritalStatus: 'married',
         createdByCharityId: charityId,
+        districtId: choices.districtId,
         consentGiven: true,
       });
+      expect(row.types).toHaveLength(2);
       expect(row.monthlyIncome?.toNumber()).toBe(1500);
       const untouched = await t.prisma.indigent.findUniqueOrThrow({
         where: { nationalId: registered.nationalId },
@@ -332,13 +349,14 @@ describe('Indigent registry (e2e)', () => {
       expect(twice.body.accepted).toBe(0);
     });
 
-    it('serves an Excel template with the same columns', async () => {
+    it('serves an Excel template with the same columns and the current lists', async () => {
       const served = await template('xlsx');
-      expect(served).toEqual(
-        await readFile(
-          'src/indigents/import/templates/indigents-template.xlsx',
-        ),
-      );
+      const heads = (await readSheet(served))[0];
+      const csv = (await template('csv')).toString().replace('\ufeff', '');
+      expect(heads).toEqual(csv.trim().split(','));
+      const lists = await readSheet(served, 'القوائم');
+      expect(lists.map((row) => row[0])).toContain('الدهار');
+      expect(lists.map((row) => row[1])).toContain('أرامل');
       const empty = await upload('/check', served).expect(400);
       expect(empty.body).toMatchObject({
         code: 'BAD_FILE',

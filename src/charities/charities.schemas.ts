@@ -15,7 +15,7 @@ const profile = z.object({
   licenseNumber: requiredText(50).transform(toLatinDigits),
   phone,
   email: optionalEmail,
-  area: optionalText(100),
+  districtId: z.uuid(),
   address: optionalText(300),
 });
 

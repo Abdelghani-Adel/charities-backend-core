@@ -1,8 +1,24 @@
-import { checkRows } from './import-rows.js';
+import { checkRows as check, nameLookup } from './import-rows.js';
 import { readRows } from './read-sheet.js';
 
 const HEAD = ['الرقم القومي *', 'الاسم الرباعي *', 'الهاتف'];
 const ID = '28503123100457';
+const [DAHAR, WIDOWS, DEBTORS] = [1, 2, 3].map(
+  (n) => `0b9ff1f0-6d0e-4d57-9f0c-00000000000${n}`,
+);
+const item = (id: string, nameAr: string, nameEn: string | null = null) => ({
+  id,
+  nameAr,
+  nameEn,
+});
+const checkRows = (rows: string[][]) =>
+  check(rows, {
+    districts: nameLookup([item(DAHAR, 'الدهار')]),
+    types: nameLookup([
+      item(WIDOWS, 'أرامل', 'Widows'),
+      item(DEBTORS, 'غارمين'),
+    ]),
+  });
 const reasonOf = async (run: () => unknown) => {
   try {
     await run();
@@ -38,6 +54,24 @@ describe('reading an imported list', () => {
       maritalStatus: 'widowed',
       monthlyIncome: 2500,
       dependentsCount: 3,
+    });
+  });
+
+  it('matches areas and types to the lists, and names those that are missing', () => {
+    const rows = checkRows([
+      ['الرقم القومي', 'الاسم', 'المنطقة', 'نوع المستفيد'],
+      [ID, 'منى', 'حي الدهار', 'widows / غارمين / ارامل'],
+      [ID, 'منى', '', ''],
+      [ID, 'منى', 'الكوثر', 'أرامل / طلبة'],
+    ]);
+    expect(rows[0].data).toMatchObject({
+      districtId: DAHAR,
+      typeIds: [WIDOWS, DEBTORS],
+    });
+    expect(rows[1].data).toMatchObject({ districtId: null, typeIds: [] });
+    expect(rows[2]).toMatchObject({
+      problems: ['districtId', 'typeIds'],
+      unknown: { districts: ['الكوثر'], types: ['طلبة'] },
     });
   });
 

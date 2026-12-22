@@ -8,9 +8,11 @@ import {
   type CheckedRow,
   checkRows,
   type ImportRow,
+  nameLookup,
   type Problem,
 } from './import-rows.js';
 import { readRows } from './read-sheet.js';
+import { fillTemplate } from './template.js';
 
 /** Keeps one INSERT below PostgreSQL's limit on parameters. */
 const BATCH = 500;
@@ -31,10 +33,19 @@ export class ImportService {
     private readonly audit: AuditService,
   ) {}
 
+  /** The Excel template, offering the areas and types on the lists today. */
+  async template() {
+    const { districts, types } = await this.offered();
+    return fillTemplate(
+      districts.map((d) => d.nameAr),
+      types.map((t) => t.nameAr),
+    );
+  }
+
   /** What importing this file would do. Changes nothing. */
   async check(file: Buffer) {
-    const { accepted, skipped } = await this.sort(file);
-    return { accepted: accepted.length, skipped };
+    const { accepted, ...report } = await this.sort(file);
+    return { accepted: accepted.length, ...report };
   }
 
   /**
@@ -48,7 +59,7 @@ export class ImportService {
     )
       throw AppError.notFound('Charity');
 
-    const { accepted, skipped } = await this.sort(file);
+    const { accepted, ...report } = await this.sort(file);
     const added = await this.prisma.$transaction(
       async (tx) => {
         let count = 0;
@@ -65,6 +76,13 @@ export class ImportService {
             select: { id: true, nationalId: true },
           });
           const byId = new Map(batch.map((row) => [row.nationalId, row]));
+          await tx.indigentTypeLink.createMany({
+            data: created.flatMap(({ id, nationalId }) =>
+              byId
+                .get(nationalId)!
+                .typeIds.map((typeId) => ({ indigentId: id, typeId })),
+            ),
+          });
           await this.audit.recordMany(
             created.map(({ id, nationalId }) => ({
               action: 'indigent.created',
@@ -80,11 +98,27 @@ export class ImportService {
       },
       { timeout: 60_000 },
     );
-    return { accepted: added, skipped };
+    return { accepted: added, ...report };
+  }
+
+  private async offered() {
+    const query = {
+      where: { isActive: true },
+      orderBy: { nameAr: 'asc' },
+    } as const;
+    const [districts, types] = await Promise.all([
+      this.prisma.district.findMany(query),
+      this.prisma.indigentType.findMany(query),
+    ]);
+    return { districts, types };
   }
 
   private async sort(file: Buffer) {
-    const rows = checkRows(await readRows(file));
+    const { districts, types } = await this.offered();
+    const rows = checkRows(await readRows(file), {
+      districts: nameLookup(districts),
+      types: nameLookup(types),
+    });
     const ids = rows.filter((r) => r.data).map((r) => r.nationalId);
     const [registered, pending] = await Promise.all([
       this.prisma.indigent.findMany({
@@ -108,12 +142,20 @@ export class ImportService {
     };
     const accepted: ImportRow[] = [];
     const skipped: SkippedRow[] = [];
-    for (const { data, ...row } of rows) {
-      const reason = reasonFor({ data, ...row });
+    for (const checked of rows) {
+      const { data, unknown: _, ...row } = checked;
+      const reason = reasonFor(checked);
       if (reason) skipped.push({ ...row, reason });
       else accepted.push(data!);
       if (data) seen.add(row.nationalId);
     }
-    return { accepted, skipped };
+    const names = (list: 'districts' | 'types') => [
+      ...new Set(rows.flatMap((r) => r.unknown[list])),
+    ];
+    return {
+      accepted,
+      skipped,
+      unknown: { districts: names('districts'), types: names('types') },
+    };
   }
 }
