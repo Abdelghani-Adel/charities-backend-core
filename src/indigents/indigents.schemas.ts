@@ -98,6 +98,8 @@ export const searchSchema = z.object({
   status: z.enum(IndigentStatus).optional(),
   districtId: z.uuid().optional(),
   typeId: z.uuid().optional(),
+  /** Only people the caller's own charity has given aid to */
+  served: z.boolean().default(false),
   page,
 });
 export type IndigentSearch = z.infer<typeof searchSchema>;

@@ -22,6 +22,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "db:test-people": "tsx prisma/test-indigents.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {

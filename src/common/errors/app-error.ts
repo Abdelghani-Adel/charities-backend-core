@@ -16,6 +16,8 @@ export const ErrorCode = {
   BAD_ORIGIN: 'BAD_ORIGIN',
   NOT_FOUND: 'NOT_FOUND',
   CONFLICT: 'CONFLICT',
+  /** Similar recent aid; send again with a reason per person (FR-D5) */
+  DUPLICATE_AID: 'DUPLICATE_AID',
   BAD_FILE: 'BAD_FILE',
   FILE_TOO_LARGE: 'FILE_TOO_LARGE',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',

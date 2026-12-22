@@ -32,8 +32,11 @@ export class IndigentsController {
   @RequirePermission('indigents.search')
   @Post('search')
   @HttpCode(200)
-  search(@Body({ schema: searchSchema }) body: IndigentSearch) {
-    return this.indigents.search(body);
+  search(
+    @CurrentActor() actor: Actor,
+    @Body({ schema: searchSchema }) body: IndigentSearch,
+  ) {
+    return this.indigents.search(actor, body);
   }
 
   @RequirePermission('indigents.search')

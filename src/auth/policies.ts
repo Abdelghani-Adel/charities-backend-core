@@ -1,4 +1,5 @@
 import { AppError } from '../common/errors/app-error.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { type Actor, can, isCharityRole } from './actor.js';
 
@@ -13,6 +14,21 @@ export function charityScope(
   if (!isCharityRole(actor.role)) return {};
   if (!actor.charityId) throw AppError.forbidden();
   return { [field]: actor.charityId };
+}
+
+/**
+ * The aid a user may know about (FR-D3, FR-D4, BR-3): public aid, their own
+ * charity's, and all of it with reports.view_all. Every read of aid that is not
+ * limited to the user's own charity must include this, duplicate checks too.
+ */
+export function visibleAid(actor: Actor): Prisma.AidWhereInput {
+  if (can(actor, 'reports.view_all')) return {};
+  return {
+    OR: [
+      { visibility: 'public' },
+      ...(actor.charityId ? [{ charityId: actor.charityId }] : []),
+    ],
+  };
 }
 
 export interface UserTarget {

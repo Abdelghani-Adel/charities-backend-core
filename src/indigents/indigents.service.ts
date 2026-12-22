@@ -114,12 +114,19 @@ export class IndigentsService {
   }
 
   /** The registry list, shared by the platform and every charity. */
-  async search({ q, status, districtId, typeId, page }: IndigentSearch) {
+  async search(
+    actor: Actor,
+    { q, status, districtId, typeId, served, page }: IndigentSearch,
+  ) {
+    if (served && !actor.charityId) throw AppError.forbidden();
     const digits = normalizePhone(q);
     const where: Prisma.IndigentWhereInput = {
       status,
       districtId,
       types: typeId ? { some: { typeId } } : undefined,
+      aid: served
+        ? { some: { charityId: actor.charityId!, status: 'active' } }
+        : undefined,
       ...(q && {
         OR: [
           { searchName: { contains: searchKey(q) } },

@@ -23,6 +23,8 @@ pnpm db:seed              # create the super admin account
 pnpm start:dev            # http://localhost:3000
 ```
 
+`pnpm db:test-people` adds ten made-up indigents to the local database, with names ending in "(تجربة)"; `pnpm db:test-people --remove` deletes them and any aid recorded for them.
+
 Other scripts: `pnpm test` (unit), `pnpm test:e2e` (against `TEST_DATABASE_URL`, migrated automatically, never wiped), `pnpm lint`, `pnpm build`, `pnpm db:studio`.
 
 The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_ADMIN_PASSWORD` from `.env` and must change the password at first login.
@@ -40,6 +42,12 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - A charity's new person is an `indigent_requests` row until a reviewer approves it; only then does it enter `indigents`. Reviewers can also add directly.
 - National IDs, names and phones are looked up with POST bodies, never in URLs.
 - The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings. `template.ts` writes the current areas and types into the Excel one when it is downloaded.
+
+## Aid
+
+- `POST /api/aid` records the same aid for one or more people, one record each (`src/aid`). Only charity users hold `aid.record`.
+- Any query that returns aid must go through `visibleAid(actor)` in `src/auth/policies.ts`: public aid, plus the actor's own charity's, or everything with `reports.view_all`. The duplicate check uses it too, so another charity's private aid never shows or causes a warning.
+- When someone already received the same category within its window, the answer is 409 `DUPLICATE_AID` with the matching aid, and nothing is saved. Sending it again with a reason for each of those people, or without them, saves it.
 
 ## Managed lists
 
