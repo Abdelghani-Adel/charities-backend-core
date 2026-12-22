@@ -1,7 +1,7 @@
 /**
  * Ten made-up people for trying the app by hand on a local database.
  * `pnpm db:test-people` adds them, `pnpm db:test-people --remove` takes them out
- * again with the aid and edit requests recorded for them. Their names end in "(تجربة)".
+ * again with the aid, edit requests and abuse reports recorded for them. Their names end in "(تجربة)".
  */
 import 'dotenv/config';
 import { PrismaClient } from '../src/generated/prisma/client.js';
@@ -179,9 +179,10 @@ async function add() {
 
 async function remove() {
   const indigent = { nationalId: ids };
-  const [aid, , , people] = await prisma.$transaction([
+  const [aid, , , , people] = await prisma.$transaction([
     prisma.aid.deleteMany({ where: { indigent } }),
     prisma.indigentRequest.deleteMany({ where: { indigent } }),
+    prisma.abuseReport.deleteMany({ where: { indigent } }),
     prisma.indigentTypeLink.deleteMany({ where: { indigent } }),
     prisma.indigent.deleteMany({ where: indigent }),
   ]);

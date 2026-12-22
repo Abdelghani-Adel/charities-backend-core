@@ -52,6 +52,7 @@ const matrix: Array<
     { super: true, admin: false, owner: false, employee: false },
   ],
   ['aid.record', { super: false, admin: false, owner: true, employee: true }],
+  ['abuse.report', { super: false, admin: false, owner: true, employee: true }],
   [
     'abuse.moderate',
     { super: true, admin: 'grant', owner: false, employee: false },

@@ -52,6 +52,13 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - When someone already received the same category within its window, the answer is 409 `DUPLICATE_AID` with the matching aid, and nothing is saved. Sending it again with a reason for each of those people, or without them, saves it.
 - Only the charity that recorded aid can correct it (`PUT /api/aid/:id`) or cancel it (`POST /api/aid/:id/cancel`, reason required, no undo); others get 404. That works for 24 hours after recording. Later it takes a request (`POST /api/indigent-requests/aid`) that joins the same review queue, and approving it makes the change. Requests about private aid are shown only to reviewers who also hold `reports.view_all`. Changing the category or date runs the duplicate check again. Cancelled aid stays in the history but counts in no warning and no total, and its reason is shown only to that charity and admins.
 
+## Abuse reports
+
+- A charity reports a person with `POST /api/abuse-reports` (`src/abuse`), one pending report per person and type. Whoever holds `abuse.moderate` confirms or rejects it, once.
+- Any query that returns reports must go through `visibleReports(actor)` in `src/auth/policies.ts`: confirmed reports, plus the actor's own charity's, or everything with `abuse.moderate`.
+- Confirming sets `isFlagged` on the person, which everyone sees. It is a warning only and blocks nothing.
+- Other charities see which charity reported, but not which employee, nor the reviewer's note.
+
 ## Managed lists
 
 - Areas (`districts`), indigent types and aid categories are edited in the app by whoever holds `lists.manage`: the super admin, and admins who were given it (`src/lists`).

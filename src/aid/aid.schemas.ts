@@ -1,16 +1,7 @@
 import { z } from 'zod';
 import { pageParam } from '../common/paging.js';
-import { optionalText, requiredText } from '../common/fields.js';
+import { optionalText, pastDay, requiredText } from '../common/fields.js';
 import { AidStatus, AidVisibility } from '../generated/prisma/enums.js';
-
-const dayInCairo = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Cairo',
-});
-
-/** A calendar day that has begun in Egypt. The lower bound catches mistyped years. */
-const pastDay = z.iso
-  .date()
-  .refine((day) => day >= '2000-01-01' && day <= dayInCairo.format(new Date()));
 
 const aidSchema = z.object({
   categoryId: z.uuid(),

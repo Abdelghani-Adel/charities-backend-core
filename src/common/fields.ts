@@ -42,6 +42,15 @@ export const username = z
   .toLowerCase()
   .regex(/^[a-z0-9][a-z0-9._-]{2,49}$/);
 
+const dayInCairo = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Cairo',
+});
+
+/** A calendar day that has begun in Egypt. The lower bound catches mistyped years. */
+export const pastDay = z.iso
+  .date()
+  .refine((day) => day >= '2000-01-01' && day <= dayInCairo.format(new Date()));
+
 export const idParam = z.uuid();
 
 function emptyToNull(value: string | null | undefined) {

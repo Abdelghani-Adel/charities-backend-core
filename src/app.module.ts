@@ -6,6 +6,7 @@ import {
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { AbuseModule } from './abuse/abuse.module.js';
 import { AidModule } from './aid/aid.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -63,6 +64,7 @@ import { UsersModule } from './users/users.module.js';
     CharitiesModule,
     IndigentsModule,
     AidModule,
+    AbuseModule,
   ],
   controllers: [HealthController],
   providers: [

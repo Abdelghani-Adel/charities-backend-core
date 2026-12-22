@@ -31,6 +31,21 @@ export function visibleAid(actor: Actor): Prisma.AidWhereInput {
   };
 }
 
+/**
+ * The abuse reports a user may know about (FR-E2, FR-E3, BR-5): confirmed ones,
+ * their own charity's, and all of them with abuse.moderate. Every read of
+ * reports must include this.
+ */
+export function visibleReports(actor: Actor): Prisma.AbuseReportWhereInput {
+  if (can(actor, 'abuse.moderate')) return {};
+  return {
+    OR: [
+      { status: 'confirmed' },
+      ...(actor.charityId ? [{ charityId: actor.charityId }] : []),
+    ],
+  };
+}
+
 export interface UserTarget {
   id: string;
   role: Role;

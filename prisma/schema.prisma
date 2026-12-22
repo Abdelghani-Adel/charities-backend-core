@@ -68,6 +68,8 @@ model User {
   reviewedRequests   IndigentRequest[] @relation("RequestReviewer")
   recordedAid        Aid[]             @relation("AidRecorder")
   cancelledAid       Aid[]             @relation("AidCanceller")
+  submittedReports   AbuseReport[]     @relation("ReportSubmitter")
+  reviewedReports    AbuseReport[]     @relation("ReportReviewer")
 
   @@index([charityId])
   @@map("users")
@@ -364,6 +366,7 @@ model AbuseReport {
   indigentId    String            @map("indigent_id") @db.Uuid
   charityId     String            @map("charity_id") @db.Uuid
   submittedById String            @map("submitted_by") @db.Uuid
+  /// One of REPORT_TYPES (src/abuse/abuse.schemas.ts)
   type          String
   description   String
   incidentDate  DateTime?         @map("incident_date") @db.Date
@@ -373,10 +376,14 @@ model AbuseReport {
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
   reviewedAt    DateTime?         @map("reviewed_at") @db.Timestamptz
 
-  indigent Indigent @relation(fields: [indigentId], references: [id])
-  charity  Charity  @relation(fields: [charityId], references: [id])
+  indigent    Indigent @relation(fields: [indigentId], references: [id])
+  charity     Charity  @relation(fields: [charityId], references: [id])
+  submittedBy User     @relation("ReportSubmitter", fields: [submittedById], references: [id])
+  reviewedBy  User?    @relation("ReportReviewer", fields: [reviewedById], references: [id])
 
   @@index([indigentId])
+  @@index([charityId])
+  @@index([status, createdAt])
   @@map("abuse_reports")
 }
 

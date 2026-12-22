@@ -17,6 +17,8 @@ export const PERMISSIONS = [
   'indigents.import',
   /** Charity users only: the platform itself gives no aid */
   'aid.record',
+  /** Charity users only, too */
+  'abuse.report',
   'abuse.moderate',
   /** Areas, indigent types and aid categories */
   'lists.manage',
@@ -48,12 +50,19 @@ export const grantFor = (permission: GrantablePermission) =>
 const CHARITY_OWNER: Permission[] = [
   'indigents.search',
   'aid.record',
+  'abuse.report',
   'charity.profile.manage',
   'charity.employees.manage',
   // Employees of their own charity only: canActOnUser
   'users.reset_password',
 ];
-const CHARITY_EMPLOYEE: Permission[] = ['indigents.search', 'aid.record'];
+const CHARITY_EMPLOYEE: Permission[] = [
+  'indigents.search',
+  'aid.record',
+  'abuse.report',
+];
+/** What only charities do */
+const CHARITY_ONLY: Permission[] = ['aid.record', 'abuse.report'];
 const ADMIN_BASE: Permission[] = ['indigents.search'];
 
 /** Everything a user may do, from their role and (for admins) the sets granted to them. */
@@ -63,7 +72,7 @@ export function effectivePermissions(
 ): Set<Permission> {
   switch (role) {
     case Role.super_admin:
-      return new Set(PERMISSIONS.filter((p) => p !== 'aid.record'));
+      return new Set(PERMISSIONS.filter((p) => !CHARITY_ONLY.includes(p)));
     case Role.admin: {
       const granted = adminGrants.map((g) => ADMIN_GRANT_TO_PERMISSION[g]);
       const perms = new Set<Permission>([...ADMIN_BASE, ...granted]);
