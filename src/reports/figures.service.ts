@@ -30,11 +30,91 @@ export class FiguresService {
     actor: Actor,
     { categoryId, ...period }: Period & { categoryId?: string },
   ) {
-    const where = {
+    return this.aidReport({
       ...ownAid(actor),
       categoryId,
       aidDate: dateRange(period),
-    } satisfies Prisma.AidWhereInput;
+    });
+  }
+
+  /** What all charities gave, by charity and area as well (FR-G3). */
+  async platformReport(
+    actor: Actor,
+    { categoryId, charityId, districtId, ...period }: PlatformFilters,
+  ) {
+    const where: Prisma.AidWhereInput = {
+      AND: visibleAid(actor),
+      status: 'active',
+      categoryId,
+      charityId,
+      indigent: districtId ? { districtId } : undefined,
+      aidDate: dateRange(period),
+    };
+    const [report, byCharity, byPerson, homes] = await Promise.all([
+      this.aidReport(where),
+      this.prisma.aid.groupBy({
+        by: ['charityId'],
+        where,
+        _count: true,
+        _sum: { amount: true },
+      }),
+      this.prisma.aid.groupBy({
+        by: ['indigentId'],
+        where,
+        _count: true,
+        _sum: { amount: true },
+      }),
+      this.prisma.indigent.findMany({
+        where: { aid: { some: where } },
+        select: { id: true, district: { select: NAMED } },
+      }),
+    ]);
+    const names = await this.prisma.charity.findMany({
+      where: { id: { in: byCharity.map((group) => group.charityId) } },
+      select: NAMED,
+    });
+    const areaOf = new Map(homes.map(({ id, district }) => [id, district]));
+    // The null key holds people whose area is not known
+    const areas = new Map<
+      string | null,
+      { area: Named | null; of: Totals[] }
+    >();
+    for (const group of byPerson) {
+      const area = areaOf.get(group.indigentId) ?? null;
+      const row = areas.get(area?.id ?? null) ?? { area, of: [] };
+      row.of.push(totalsOf(group));
+      areas.set(area?.id ?? null, row);
+    }
+    return {
+      ...report,
+      charities: byCharity
+        .map((group) => ({
+          ...names.find((one) => one.id === group.charityId)!,
+          ...totalsOf(group),
+        }))
+        .sort(mostFirst),
+      areas: [...areas.values()]
+        .map(({ area, of }) => ({
+          id: area?.id ?? null,
+          nameAr: area?.nameAr ?? '',
+          nameEn: area?.nameEn ?? null,
+          people: of.length,
+          times: sum(of, 'times'),
+          money: sum(of, 'money'),
+        }))
+        .sort(mostFirst),
+    };
+  }
+
+  /** Every charity by name, for the report's filter. */
+  charityNames() {
+    return this.prisma.charity.findMany({
+      orderBy: [{ nameAr: 'asc' }, { id: 'asc' }],
+      select: NAMED,
+    });
+  }
+
+  private async aidReport(where: Prisma.AidWhereInput) {
     const [people, overridden, byCategory, byDay] = await Promise.all([
       this.prisma.indigent.count({ where: { aid: { some: where } } }),
       this.prisma.aid.count({
@@ -63,7 +143,7 @@ export class FiguresService {
         ...names.find((one) => one.id === group.categoryId)!,
         ...totalsOf(group),
       }))
-      .sort((a, b) => b.times - a.times || a.nameAr.localeCompare(b.nameAr));
+      .sort(mostFirst);
     return {
       times: sum(categories, 'times'),
       money: sum(categories, 'money'),
@@ -173,6 +253,19 @@ function ownAid({ charityId }: Actor) {
   return { charityId, status: 'active' } satisfies Prisma.AidWhereInput;
 }
 
+type PlatformFilters = Period & {
+  categoryId?: string;
+  charityId?: string;
+  /** Where the people live, not where the charity is */
+  districtId?: string;
+};
+
+interface Named {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+}
+
 interface Totals {
   times: number;
   money: number;
@@ -185,6 +278,11 @@ const totalsOf = (group: {
   times: group._count,
   money: group._sum.amount?.toNumber() ?? 0,
 });
+
+const mostFirst = (
+  a: Totals & { nameAr: string },
+  b: Totals & { nameAr: string },
+) => b.times - a.times || a.nameAr.localeCompare(b.nameAr);
 
 /** Adds money in whole piastres, so that decimals do not drift. */
 const sum = (rows: Totals[], key: keyof Totals) =>

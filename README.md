@@ -78,6 +78,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 `src/reports/figures.service.ts` does the counting, and cancelled aid never counts.
 
 - `GET /api/reports/charity`: what the user's own charity gave, by period, category and month.
+- `GET /api/reports/platform`: what all charities gave, also by charity and by the area people live in. Needs `reports.view_all`, since it includes private aid.
 - `GET /api/dashboard/charity`: the charity's figures, its latest aid and how many of its requests are open.
 - `GET /api/dashboard/platform`: for admins. Aid is counted through `visibleAid(actor)`, and what waits for a decision is `null` without the permission to decide it.
 

@@ -14,6 +14,11 @@ const reportSchema = z.object({
   categoryId: z.uuid().optional(),
 });
 
+const platformReportSchema = reportSchema.extend({
+  charityId: z.uuid().optional(),
+  districtId: z.uuid().optional(),
+});
+
 @Controller()
 export class ReportsController {
   constructor(
@@ -50,6 +55,23 @@ export class ReportsController {
     @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
   ) {
     return this.figures.charityReport(actor, query);
+  }
+
+  @RequirePermission('reports.view_all')
+  @Get('reports/platform')
+  platform(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: platformReportSchema })
+    query: z.infer<typeof platformReportSchema>,
+  ) {
+    return this.figures.platformReport(actor, query);
+  }
+
+  /** Not paged: it fills a dropdown. */
+  @RequirePermission('reports.view_all')
+  @Get('reports/platform/charities')
+  charityNames() {
+    return this.figures.charityNames();
   }
 
   @RequirePermission('aid.record')

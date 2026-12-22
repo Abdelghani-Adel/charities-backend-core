@@ -209,10 +209,68 @@ describe('Charity report and dashboards (e2e)', () => {
     expect(after.overriddenArea).toHaveProperty('nameAr');
   });
 
+  it('adds up what all charities gave, by charity and area', async () => {
+    const admin = await signIn('reports_view_all');
+    // Only this test's aid is on these days
+    const day = '2019-05-05';
+    const second = await createCharity(t.prisma);
+    const homeless = await t.prisma.indigent.create({
+      data: {
+        nationalId: String(randomInt(1e13, 9e13)),
+        fullName: 'علي',
+        searchName: 'علي',
+        birthDate: new Date('1970-05-05'),
+        gender: 'male',
+      },
+    });
+    const cash = { categoryId: money.id, quantity: null };
+    await t.prisma.aid.deleteMany({ where: { aidDate: new Date(day) } });
+    await t.prisma.aid.createMany({
+      data: [
+        aid(day, { ...cash, amount: 0.1, visibility: 'private' }),
+        aid(day, { ...cash, amount: 0.2, indigentId: people[1] }),
+        aid(day, { charityId: second.id, indigentId: homeless.id }),
+        aid(day, { status: 'cancelled' }),
+      ],
+    });
+    const path = `reports/platform?from=${day}&to=${day}`;
+    expect(await get(path, admin)).toMatchObject({
+      times: 3,
+      people: 3,
+      money: 0.3,
+      months: [{ month: '2019-05', times: 3 }],
+      charities: [
+        { id: charity.id, times: 2, money: 0.3 },
+        { id: second.id, times: 1, money: 0 },
+      ],
+      areas: [
+        { id: districtId, people: 2, times: 2, money: 0.3 },
+        { id: null, people: 1, times: 1, money: 0 },
+      ],
+    });
+    expect(await get(`${path}&charityId=${second.id}`, admin)).toMatchObject({
+      times: 1,
+      charities: [{ id: second.id }],
+    });
+    expect(await get(`${path}&districtId=${districtId}`, admin)).toMatchObject({
+      times: 2,
+      areas: [{ id: districtId }],
+    });
+    expect(await get('reports/platform/charities', admin)).toContainEqual({
+      id: second.id,
+      nameAr: second.nameAr,
+      nameEn: null,
+    });
+  });
+
   it('keeps each side out of the other', async () => {
     const admin = await signIn('reports_view_all');
     await get('dashboard/platform', own, 403);
     await get('dashboard/charity', admin, 403);
     await get('reports/charity', admin, 403);
+    for (const cookie of [own, await signIn('indigents_review')]) {
+      await get('reports/platform', cookie, 403);
+      await get('reports/platform/charities', cookie, 403);
+    }
   });
 });
