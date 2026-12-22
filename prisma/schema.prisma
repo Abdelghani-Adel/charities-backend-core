@@ -372,7 +372,7 @@ model Distribution {
   id          String             @id @default(uuid()) @db.Uuid
   charityId   String             @map("charity_id") @db.Uuid
   name        String
-  /// People are marked from this day on, and their aid carries it
+  /// The first day. People are marked from then on, for as many days as it takes
   date        DateTime           @db.Date
   place       String?
   categoryId  String             @map("category_id") @db.Uuid

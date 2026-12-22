@@ -22,6 +22,7 @@ import {
   type Matching,
   MAX_LISTED,
   type PeopleSearch,
+  type Receive,
   type Sheet,
 } from './distributions.schemas.js';
 
@@ -41,8 +42,8 @@ const WAITING = {
   OR: [{ aidId: null }, { aid: { status: 'cancelled' } }],
 } satisfies Prisma.DistributionPersonWhereInput;
 
-/** Fixed once someone has received, since their aid carries them */
-const ON_THE_AID = ['date', 'categoryId', 'value', 'visibility'] as const;
+/** Fixed once someone has received: their aid carries these, or came after the first day */
+const FIXED = ['date', 'categoryId', 'value', 'visibility'] as const;
 
 const valuesOf = (row: Omit<Full, keyof typeof FULL>): DistributionInput => ({
   name: row.name,
@@ -65,9 +66,10 @@ const refuse = (message: string, field: string) =>
   AppError.conflict(message, { field });
 
 /**
- * Days on which a charity hands the same aid to many people. The list is
- * prepared before; on the day each person is marked as received, which records
- * normal aid for them with the usual warning, visibility and 24-hour rule.
+ * A charity hands the same aid to many people, over as many days as it takes.
+ * The list is prepared before; then each person is marked as received, which
+ * records normal aid for them, dated the day they received, with the usual
+ * warning, visibility and 24-hour rule.
  */
 @Injectable()
 export class DistributionsService {
@@ -148,9 +150,12 @@ export class DistributionsService {
         where: { distributionId: id, ...WAITING },
         select: { indigentId: true, reason: true },
       }),
-      this.prisma.aid.aggregate({
+      this.prisma.aid.groupBy({
+        by: ['aidDate'],
         where: { distribution: { distributionId: id }, status: 'active' },
+        orderBy: { aidDate: 'asc' },
         _sum: { amount: true, quantity: true },
+        _count: true,
       }),
     ]);
     const recent = await this.recent(
@@ -172,12 +177,20 @@ export class DistributionsService {
         duplicateWindowDays,
       },
       createdBy: row.createdBy.fullName,
-      /** People can be marked: it is open and its day has come */
+      /** People can be marked: it is open and its first day has come */
       started: row.status === 'open' && toDay(row.date) <= today(),
       listed,
       received: listed - waiting.length,
       /** Handed out so far, in what the category is measured in */
-      given: given._sum[measure]?.toNumber() ?? 0,
+      given: given.reduce(
+        (sum, one) => sum + (one._sum[measure]?.toNumber() ?? 0),
+        0,
+      ),
+      /** How many received on each day so far */
+      days: given.map((one) => ({
+        date: toDay(one.aidDate),
+        received: one._count,
+      })),
       /** Waiting people who recently received the same */
       recent: recent.size,
       /** Those of them nobody has written a reason for */
@@ -194,7 +207,7 @@ export class DistributionsService {
         Object.keys(before) as (keyof DistributionInput)[]
       ).filter((key) => before[key] !== input[key]);
       if (!changed.length) return;
-      if (ON_THE_AID.some((key) => changed.includes(key)))
+      if (FIXED.some((key) => changed.includes(key)))
         await this.assertNobodyReceived(id, tx);
       if (changed.includes('categoryId')) {
         await this.aid.offeredCategory(input.categoryId, tx);
@@ -368,20 +381,20 @@ export class DistributionsService {
     actor: Actor,
     id: string,
     indigentId: string,
-    reason?: string | null,
+    { reason, day = today() }: Receive,
   ) {
     return this.prisma.$transaction(async (tx) => {
       // Shared: many may be marked at once, but not while it is changed or ended
       const row = await this.lockOpen(actor, id, 'SHARE', tx);
       const {
         value,
-        date,
+        date: firstDay,
         stock: _,
         name: __,
         place: ___,
         ...details
       } = valuesOf(row);
-      if (date > today()) throw refuse('Not started', 'distributionEarly');
+      if (day < firstDay) throw refuse('Not started', 'distributionEarly');
 
       await tx.$queryRaw`
         SELECT 1 AS locked FROM distribution_people
@@ -402,7 +415,7 @@ export class DistributionsService {
           ...details,
           notes: null,
           value,
-          aidDate: date,
+          aidDate: day,
           people: [{ indigentId, reason: reason || person.reason }],
         },
         row.category,
@@ -490,12 +503,14 @@ export class DistributionsService {
 
   /** What each of these people recently received of the same; nothing is left to decide once it has ended. */
   private async recent(actor: Actor, row: Full, ids: string[]) {
+    // For whoever receives today, or on the first day while that is ahead
+    const day = [toDay(row.date), today()].sort().at(-1)!;
     return this.aid.similar(
       actor,
       {
         ids: row.status === 'open' ? ids : [],
         categoryId: row.categoryId,
-        aidDate: row.date,
+        aidDate: fromDay(day),
         days: row.category.duplicateWindowDays,
       },
       this.prisma,

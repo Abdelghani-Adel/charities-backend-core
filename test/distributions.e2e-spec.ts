@@ -271,6 +271,34 @@ describe('Distribution days (e2e)', () => {
     await post(`/${id}/people`, { indigentIds: [who] }).expect(409);
   });
 
+  it('goes on for as many days as it takes', async () => {
+    const people = await Promise.all([1, 2, 3].map(() => person()));
+    const [paper, now, early] = people.map((one) => one.id);
+    const id = await prepare([paper, now, early], { date: inDays(-2) });
+    const dayOf = async (res: { body: { aidId: string } }) =>
+      (
+        await t.prisma.aid.findUniqueOrThrow({ where: { id: res.body.aidId } })
+      ).aidDate
+        .toISOString()
+        .slice(0, 10);
+    // Each person's aid has the day they came, today unless said otherwise
+    expect(await dayOf(await receive(id, now).expect(201))).toBe(today());
+    const entered = await receive(id, paper, { day: inDays(-1) }).expect(201);
+    expect(await dayOf(entered)).toBe(inDays(-1));
+
+    const before = await receive(id, early, { day: inDays(-3) }).expect(409);
+    expect(field(before)).toBe('distributionEarly');
+    await receive(id, early, { day: inDays(1) }).expect(400);
+    expect((await get(`/${id}`)).body).toMatchObject({
+      received: 2,
+      given: 4,
+      days: [
+        { date: inDays(-1), received: 1 },
+        { date: today(), received: 1 },
+      ],
+    });
+  });
+
   it('lets employees mark people but not prepare, and nobody else in', async () => {
     const { id: who } = await person();
     const id = await prepare([who]);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionalText, requiredText } from '../common/fields.js';
+import { optionalText, pastDay, requiredText } from '../common/fields.js';
 import { pageParam } from '../common/paging.js';
 import {
   AidVisibility,
@@ -14,7 +14,7 @@ const orNull = <T>(value: T | null | undefined) => value ?? null;
 
 export const distributionSchema = z.object({
   name: requiredText(120),
-  /** May have passed: a list kept on paper is entered afterwards */
+  /** The first day; it lasts until it is ended. May have passed: a list kept on paper is entered afterwards */
   date: z.iso
     .date()
     .refine((day) => day >= '2000-01-01' && day <= '2099-12-31'),
@@ -66,4 +66,7 @@ export type Sheet = z.infer<typeof sheetSchema>;
 export const receiveSchema = z.object({
   /** Answers a warning, as when recording aid */
   reason: optionalText(500),
+  /** When they received, if not today: a list kept on paper is entered afterwards */
+  day: pastDay.optional(),
 });
+export type Receive = z.infer<typeof receiveSchema>;

@@ -23,6 +23,7 @@ import {
   type PeopleSearch,
   peopleSchema,
   reasonSchema,
+  type Receive,
   receiveSchema,
   type Sheet,
   sheetSchema,
@@ -164,8 +165,8 @@ export class DistributionsController {
     @CurrentActor() actor: Actor,
     @Param('id', { schema: idParam }) id: string,
     @Param('indigentId', { schema: idParam }) indigentId: string,
-    @Body({ schema: receiveSchema }) body: { reason?: string | null },
+    @Body({ schema: receiveSchema }) body: Receive,
   ) {
-    return this.distributions.receive(actor, id, indigentId, body.reason);
+    return this.distributions.receive(actor, id, indigentId, body);
   }
 }

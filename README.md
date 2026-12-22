@@ -53,11 +53,12 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 
 ## Distribution days
 
+- A distribution has a first day but no last one: nobody knows ahead how many days it takes. It goes on until the owner ends it.
 - A charity owner (`distributions.manage`) prepares a distribution and its list of people (`src/distributions`); every user of that charity marks people as received with `aid.record`. Other charities get 404.
-- `POST /api/distributions/:id/people/:indigentId/receive` records normal aid through `AidService.save`, dated on the distribution's day, with its id as `batch_id`. The duplicate check runs again at that moment; a reason written on the list beforehand answers it.
+- `POST /api/distributions/:id/people/:indigentId/receive` records normal aid through `AidService.save`, dated the day they received (today, or an earlier `day` when a paper list is entered), with its id as `batch_id`. The duplicate check runs again at that moment; a reason written on the list beforehand answers it.
 - Someone counts as received while the aid of their row is active. Cancelling that aid puts them back in the queue, so there is no separate undo.
 - The row of the distribution is locked shared while someone is marked and exclusively while it is changed, and the person's row is locked too, so nobody is given twice.
-- Once someone has received, the date, category, value and visibility are fixed, and it can be closed but not cancelled.
+- Once someone has received, the first day, category, value and visibility are fixed, and it can be closed but not cancelled.
 
 ## Abuse reports
 
