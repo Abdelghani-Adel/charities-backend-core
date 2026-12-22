@@ -15,6 +15,7 @@ import { requestContextMiddleware } from './common/request-context.js';
 import { validationPipe } from './common/validation.js';
 import { AppConfig, ConfigModule } from './config/config.module.js';
 import { HealthController } from './health/health.controller.js';
+import { IndigentsModule } from './indigents/indigents.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -57,6 +58,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     CharitiesModule,
+    IndigentsModule,
   ],
   controllers: [HealthController],
   providers: [

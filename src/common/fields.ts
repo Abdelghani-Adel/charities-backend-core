@@ -6,6 +6,17 @@ export const toLatinDigits = (value: string) =>
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 
+/** Folds spelling variants people mix when typing Arabic, so search finds either form. */
+export const searchKey = (value: string) =>
+  toLatinDigits(value)
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '') // vowel marks and stretching
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
 
 /** Building blocks shared by request schemas. Optional ones turn '' into null and keep undefined. */

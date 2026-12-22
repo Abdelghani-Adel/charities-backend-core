@@ -48,6 +48,10 @@ const matrix: Array<
     { super: true, admin: 'grant', owner: false, employee: false },
   ],
   [
+    'indigents.import',
+    { super: true, admin: false, owner: false, employee: false },
+  ],
+  [
     'abuse.moderate',
     { super: true, admin: 'grant', owner: false, employee: false },
   ],

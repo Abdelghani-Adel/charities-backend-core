@@ -13,6 +13,8 @@ export const PERMISSIONS = [
   'audit.view',
   'indigents.search',
   'indigents.review',
+  /** Super admin only: adds a whole list without a request per person */
+  'indigents.import',
   'abuse.moderate',
   'categories.manage',
   'reports.view_all',

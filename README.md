@@ -34,3 +34,9 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - Who holds which permission lives in one place: `src/auth/permissions.ts`. Who may act on which user lives in `src/auth/policies.ts`, with `charityScope(actor)` for charity-owned queries.
 - Every change records an audit entry through `AuditService.record(entry, tx)` inside the same transaction. The `audit_logs` table rejects UPDATE and DELETE.
 - Errors always come back as `{ statusCode, code, message, details? }`; codes are listed in `src/common/errors/app-error.ts`.
+
+## Indigent registry
+
+- A charity's new person is an `indigent_requests` row until a reviewer approves it; only then does it enter `indigents`. Reviewers can also add directly.
+- National IDs, names and phones are looked up with POST bodies, never in URLs.
+- The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings.

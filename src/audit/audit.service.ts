@@ -24,24 +24,29 @@ export class AuditService {
    * audited, so the entry commits or rolls back with it (FR-H1).
    */
   async record(entry: AuditEntry, tx: Tx | PrismaService = this.prisma) {
-    const ctx = RequestContext.get();
-    await tx.auditLog.create({
-      data: {
-        actorId:
-          entry.actorId !== undefined
-            ? entry.actorId
-            : (ctx?.actor?.id ?? null),
-        action: entry.action,
-        entityType: entry.entityType,
-        entityId: entry.entityId ?? null,
-        before: toJson(entry.before),
-        after: toJson(entry.after),
-        ip: ctx?.ip ?? null,
-        userAgent: ctx?.userAgent ?? null,
-        requestId: ctx?.requestId ?? null,
-      },
-    });
+    await tx.auditLog.create({ data: toRow(entry) });
   }
+
+  /** The same for a bulk change: one entry per record. */
+  async recordMany(entries: AuditEntry[], tx: Tx | PrismaService) {
+    await tx.auditLog.createMany({ data: entries.map(toRow) });
+  }
+}
+
+function toRow(entry: AuditEntry) {
+  const ctx = RequestContext.get();
+  return {
+    actorId:
+      entry.actorId !== undefined ? entry.actorId : (ctx?.actor?.id ?? null),
+    action: entry.action,
+    entityType: entry.entityType,
+    entityId: entry.entityId ?? null,
+    before: toJson(entry.before),
+    after: toJson(entry.after),
+    ip: ctx?.ip ?? null,
+    userAgent: ctx?.userAgent ?? null,
+    requestId: ctx?.requestId ?? null,
+  };
 }
 
 function toJson(value: unknown): Prisma.InputJsonValue | undefined {

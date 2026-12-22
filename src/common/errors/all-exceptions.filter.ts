@@ -23,6 +23,7 @@ const codeByStatus: Partial<Record<number, ErrorCode>> = {
   403: ErrorCode.FORBIDDEN,
   404: ErrorCode.NOT_FOUND,
   409: ErrorCode.CONFLICT,
+  413: ErrorCode.FILE_TOO_LARGE,
   429: ErrorCode.TOO_MANY_REQUESTS,
 };
 

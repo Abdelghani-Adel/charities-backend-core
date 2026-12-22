@@ -1,0 +1,359 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import {
+  type TestApp,
+  createCharity,
+  createTestApp,
+  createUser,
+  login,
+} from './helpers.js';
+
+/** A valid, almost surely unused National ID. */
+const newId = () => {
+  const two = (max: number) => String(randomInt(1, max + 1)).padStart(2, '0');
+  const serial = String(randomInt(100_000)).padStart(5, '0');
+  return `2${String(randomInt(40, 100))}${two(12)}${two(28)}31${serial}`;
+};
+const newPhone = () => `010${String(randomInt(1e8)).padStart(8, '0')}`;
+
+const person = (overrides: object = {}) => ({
+  nationalId: newId(),
+  fullName: 'نادية فتحي عبد الرحمن',
+  phones: [newPhone()],
+  area: 'حي الدهار',
+  address: '',
+  maritalStatus: 'widowed',
+  dependentsCount: 3,
+  monthlyIncome: 1200.5,
+  consentGiven: true,
+  ...overrides,
+});
+
+describe('Indigent registry (e2e)', () => {
+  let t: TestApp;
+  let reviewer: string;
+  let superAdmin: string;
+  let charityId: string;
+  let owner: string;
+  let otherCharity: string;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const signIn = async (opts: Parameters<typeof createUser>[1]) =>
+      login(t, (await createUser(t.prisma, opts)).username);
+    reviewer = await signIn({ role: 'admin', grants: ['indigents_review'] });
+    charityId = (await createCharity(t.prisma)).id;
+    owner = await signIn({ role: 'charity_owner', charityId });
+    otherCharity = await signIn({
+      role: 'charity_employee',
+      charityId: (await createCharity(t.prisma)).id,
+    });
+
+    // Only one super admin may exist, so borrow the role from whoever has it
+    const existing = await t.prisma.user.findFirst({
+      where: { role: 'super_admin' },
+    });
+    const user = existing
+      ? await t.prisma.user.update({
+          where: { id: existing.id },
+          data: {
+            passwordHash: (await createUser(t.prisma, { role: 'admin' }))
+              .passwordHash,
+            mustChangePassword: false,
+            isActive: true,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        })
+      : await createUser(t.prisma, { role: 'super_admin' });
+    superAdmin = await login(t, user.username);
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const call =
+    (method: 'get' | 'post' | 'put') =>
+    (path: string, cookie: string, body?: object) =>
+      t.http()[method](`/api${path}`).set('Cookie', cookie).send(body);
+  const get = call('get');
+  const post = call('post');
+  const put = call('put');
+  const lookup = async (nationalId: string, cookie: string) =>
+    (await post('/indigents/lookup', cookie, { nationalId }).expect(200)).body;
+  const submit = async (body: object, cookie = owner) =>
+    (await post('/indigent-requests', cookie, body).expect(201)).body
+      .id as string;
+
+  it('takes a person from request to registry', async () => {
+    const body = person();
+    expect(await lookup(body.nationalId, owner)).toEqual({ result: 'none' });
+    const id = await submit(body);
+
+    // Under review for everyone, but only its own charity can open it
+    expect(await lookup(body.nationalId, owner)).toEqual({
+      result: 'pending',
+      requestId: id,
+    });
+    expect(await lookup(body.nationalId, otherCharity)).toEqual({
+      result: 'pending',
+      requestId: null,
+    });
+    await get(`/indigent-requests/${id}`, otherCharity).expect(404);
+    const again = await post('/indigent-requests', otherCharity, body);
+    expect(again.status).toBe(409);
+    expect(again.body.details).toEqual({ field: 'nationalId.pending' });
+
+    const { indigentId } = (
+      await post(`/indigent-requests/${id}/approve`, reviewer, {}).expect(200)
+    ).body;
+    const profile = (
+      await get(`/indigents/${indigentId}`, otherCharity).expect(200)
+    ).body;
+    expect(profile).toMatchObject({
+      fullName: body.fullName,
+      birthDate: `19${body.nationalId.slice(1, 3)}-${body.nationalId.slice(3, 5)}-${body.nationalId.slice(5, 7)}`,
+      monthlyIncome: 1200.5,
+      address: null,
+      status: 'active',
+      createdByCharity: { nameAr: 'جمعية اختبار' },
+    });
+    expect((await lookup(body.nationalId, otherCharity)).result).toBe('found');
+
+    const decidedTwice = await post(
+      `/indigent-requests/${id}/reject`,
+      reviewer,
+      { note: 'x' },
+    ).expect(409);
+    expect(decidedTwice.body.details).toEqual({ field: 'request' });
+    const registered = await post('/indigent-requests', owner, body);
+    expect(registered.body.details).toEqual({ field: 'nationalId.registered' });
+
+    const actions = await t.prisma.auditLog.findMany({
+      where: { entityId: { in: [id, indigentId] } },
+      orderBy: { id: 'asc' },
+    });
+    expect(actions.map((a) => a.action)).toEqual([
+      'indigent_request.submitted',
+      'indigent_request.approved',
+      'indigent.created',
+    ]);
+  });
+
+  it('sends a request back for changes, and rejects with a reason', async () => {
+    const body = person();
+    const id = await submit(body);
+    await put(`/indigent-requests/${id}`, owner, body).expect(409);
+    await post(`/indigent-requests/${id}/request-changes`, reviewer, {
+      note: ' ',
+    }).expect(400);
+    await post(`/indigent-requests/${id}/request-changes`, reviewer, {
+      note: 'الاسم ناقص',
+    }).expect(204);
+
+    expect(await lookup(body.nationalId, owner)).toEqual({
+      result: 'changes_requested',
+      requestId: id,
+    });
+    expect(await lookup(body.nationalId, otherCharity)).toEqual({
+      result: 'none',
+    });
+    await put(`/indigent-requests/${id}`, otherCharity, body).expect(404);
+    await put(`/indigent-requests/${id}`, owner, {
+      ...body,
+      fullName: 'نادية فتحي عبد الرحمن علي',
+    }).expect(204);
+    await post(`/indigent-requests/${id}/reject`, reviewer, {
+      note: 'مكرر',
+    }).expect(204);
+
+    const seen = (await get(`/indigent-requests/${id}`, owner).expect(200))
+      .body;
+    expect(seen).toMatchObject({
+      status: 'rejected',
+      reviewNote: 'مكرر',
+      data: { fullName: 'نادية فتحي عبد الرحمن علي' },
+    });
+    const listed = (
+      await get('/indigent-requests?status=rejected', owner).expect(200)
+    ).body;
+    expect(listed.items.map((r: { id: string }) => r.id)).toContain(id);
+    expect(listed.total).toBe(listed.counts.rejected);
+    const others = (await get('/indigent-requests', otherCharity)).body;
+    expect(others.items).toEqual([]);
+  });
+
+  it('points a reviewer at people with the same phone or birth date and name', async () => {
+    const known = person({ fullName: 'فتحي عبد الرحمن' });
+    await post('/indigents', reviewer, known).expect(201);
+    const id = await submit(
+      person({ phones: [known.phones[0].replace(/^0/, '+20 ')] }),
+    );
+    const request = (await get(`/indigent-requests/${id}`, reviewer)).body;
+    expect(request.similar).toEqual([
+      expect.objectContaining({
+        nationalId: known.nationalId,
+        reason: 'phone',
+      }),
+    ]);
+    // The charity is not told about other people
+    expect((await get(`/indigent-requests/${id}`, owner)).body.similar).toEqual(
+      [],
+    );
+  });
+
+  it('finds people by any spelling, for the platform side only', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const body = person({ fullName: `أسماء ${tag} مصطفى` });
+    await post('/indigents', reviewer, body).expect(201);
+    for (const q of [
+      `اسماء ${tag} مصطفي`,
+      body.nationalId.slice(0, 12),
+      body.phones[0],
+    ]) {
+      const res = await post('/indigents/search', reviewer, { q }).expect(200);
+      expect(
+        res.body.items.map((i: { nationalId: string }) => i.nationalId),
+      ).toContain(body.nationalId);
+    }
+    const none = await post('/indigents/search', reviewer, {
+      q: tag,
+      status: 'moved',
+    });
+    expect(none.body.total).toBe(0);
+    await post('/indigents/search', owner, { q: tag }).expect(403);
+  });
+
+  it('refuses bad data and people without the right role', async () => {
+    const bad = await post(
+      '/indigent-requests',
+      owner,
+      person({ nationalId: '29913013100118', phones: [], consentGiven: false }),
+    ).expect(400);
+    expect(bad.body.details.map((d: { path: string }) => d.path)).toEqual([
+      'nationalId',
+      'phones',
+      'consentGiven',
+    ]);
+    const id = await submit(person());
+    await post(`/indigent-requests/${id}/approve`, owner, {}).expect(403);
+    await post('/indigents', owner, person()).expect(403);
+    await post('/indigent-requests', superAdmin, person()).expect(403);
+    const plain = await createUser(t.prisma, { role: 'admin' });
+    const plainCookie = await login(t, plain.username);
+    await get('/indigent-requests', plainCookie).expect(403);
+  });
+
+  describe('import', () => {
+    const upload = (
+      path: string,
+      file: Buffer,
+      cookie = superAdmin,
+      fields: Record<string, string> = {},
+    ) =>
+      t
+        .http()
+        .post(`/api/indigents/import${path}`)
+        .set('Cookie', cookie)
+        .field(fields)
+        .attach('file', file, 'list.csv');
+    const template = async (format: string) =>
+      (
+        await get(`/indigents/import/template/${format}`, superAdmin)
+          .buffer(true)
+          .parse((res, done) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () => done(null, Buffer.concat(chunks)));
+          })
+          .expect(200)
+      ).body as Buffer;
+
+    it('adds the new rows of a filled template and reports the rest', async () => {
+      const registered = person();
+      await post('/indigents', reviewer, registered).expect(201);
+      const waiting = person();
+      await submit(waiting);
+      const fresh = newId();
+      const line = (id: string, name = 'سعيد إبراهيم') =>
+        `${id},${name},1012345678,الكوثر,,متزوج,2,,"1,500",,\n`;
+      const file = Buffer.concat([
+        await template('csv'),
+        Buffer.from(
+          line(fresh) +
+            line(registered.nationalId, 'اسم آخر') +
+            line(waiting.nationalId) +
+            line(fresh) +
+            line('123'),
+        ),
+      ]);
+
+      const expected = {
+        accepted: 1,
+        skipped: [
+          { row: 3, reason: 'registered' },
+          { row: 4, reason: 'pending' },
+          { row: 5, reason: 'repeated' },
+          { row: 6, reason: 'invalid', problems: ['nationalId'] },
+        ],
+      };
+      const checked = await upload('/check', file).expect(200);
+      expect(checked.body).toMatchObject(expected);
+      expect((await lookup(fresh, owner)).result).toBe('none');
+
+      await upload('', file).expect(400); // consent not confirmed
+      const done = await upload('', file, superAdmin, {
+        consentGiven: 'true',
+        charityId,
+      }).expect(200);
+      expect(done.body).toMatchObject(expected);
+
+      const row = await t.prisma.indigent.findUniqueOrThrow({
+        where: { nationalId: fresh },
+      });
+      expect(row).toMatchObject({
+        phones: ['01012345678'],
+        maritalStatus: 'married',
+        createdByCharityId: charityId,
+        consentGiven: true,
+      });
+      expect(row.monthlyIncome?.toNumber()).toBe(1500);
+      const untouched = await t.prisma.indigent.findUniqueOrThrow({
+        where: { nationalId: registered.nationalId },
+      });
+      expect(untouched.fullName).toBe(registered.fullName);
+      expect(
+        await t.prisma.auditLog.count({
+          where: { entityId: row.id, action: 'indigent.created' },
+        }),
+      ).toBe(1);
+
+      const twice = await upload('/check', file).expect(200);
+      expect(twice.body.accepted).toBe(0);
+    });
+
+    it('serves an Excel template with the same columns', async () => {
+      const served = await template('xlsx');
+      expect(served).toEqual(
+        await readFile(
+          'src/indigents/import/templates/indigents-template.xlsx',
+        ),
+      );
+      const empty = await upload('/check', served).expect(400);
+      expect(empty.body).toMatchObject({
+        code: 'BAD_FILE',
+        details: { reason: 'empty' },
+      });
+    });
+
+    it('is for the super admin only, up to 5 MB', async () => {
+      const file = await template('csv');
+      await upload('/check', file, reviewer).expect(403);
+      await upload('/check', file, owner).expect(403);
+      await get('/indigents/import/template/csv', reviewer).expect(403);
+      const big = await upload('/check', Buffer.alloc(5 * 1024 * 1024 + 1));
+      expect(big.status).toBe(413);
+      expect(big.body.code).toBe('FILE_TOO_LARGE');
+    });
+  });
+});

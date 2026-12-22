@@ -64,6 +64,8 @@ model User {
   grantedPermissions AdminPermission[] @relation("PermissionGrantor")
   sessions           Session[]
   auditLogs          AuditLog[]
+  submittedRequests  IndigentRequest[] @relation("RequestSubmitter")
+  reviewedRequests   IndigentRequest[] @relation("RequestReviewer")
 
   @@index([charityId])
   @@map("users")
@@ -151,6 +153,8 @@ model Indigent {
   id                 String         @id @default(uuid()) @db.Uuid
   nationalId         String         @unique @map("national_id") @db.Char(14)
   fullName           String         @map("full_name")
+  /// fullName with Arabic spelling variants folded (searchKey), for name search
+  searchName         String         @map("search_name")
   birthDate          DateTime       @map("birth_date") @db.Date
   gender             Gender
   phones             String[]
@@ -209,8 +213,10 @@ model IndigentRequest {
   submittedAt   DateTime              @default(now()) @map("submitted_at") @db.Timestamptz
   reviewedAt    DateTime?             @map("reviewed_at") @db.Timestamptz
 
-  indigent Indigent? @relation(fields: [indigentId], references: [id])
-  charity  Charity?  @relation(fields: [charityId], references: [id])
+  indigent    Indigent? @relation(fields: [indigentId], references: [id])
+  charity     Charity?  @relation(fields: [charityId], references: [id])
+  submittedBy User      @relation("RequestSubmitter", fields: [submittedById], references: [id])
+  reviewedBy  User?     @relation("RequestReviewer", fields: [reviewedById], references: [id])
 
   @@index([status, submittedAt])
   @@index([nationalId])
