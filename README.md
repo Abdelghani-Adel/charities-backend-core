@@ -41,6 +41,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 ## Indigent registry
 
 - A charity's new person is an `indigent_requests` row until a reviewer approves it; only then does it enter `indigents`. Reviewers can also add directly.
+- Changes to a registered person work the same way: a charity sends an edit request with a reason (`POST /api/indigent-requests/edit`), stored as `{ before, after }` for the changed fields only, and nothing changes until a reviewer approves it. A charity has one open edit request per person and can't change the National ID. Reviewers (`indigents.review`) edit directly with `PATCH /api/indigents/:id`, National ID included.
 - National IDs, names and phones are looked up with POST bodies, never in URLs.
 - The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings. `template.ts` writes the current areas and types into the Excel one when it is downloaded.
 
@@ -49,6 +50,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - `POST /api/aid` records the same aid for one or more people, one record each (`src/aid`). Only charity users hold `aid.record`.
 - Any query that returns aid must go through `visibleAid(actor)` in `src/auth/policies.ts`: public aid, plus the actor's own charity's, or everything with `reports.view_all`. The duplicate check uses it too, so another charity's private aid never shows or causes a warning.
 - When someone already received the same category within its window, the answer is 409 `DUPLICATE_AID` with the matching aid, and nothing is saved. Sending it again with a reason for each of those people, or without them, saves it.
+- Only the charity that recorded aid can correct it (`PUT /api/aid/:id`) or cancel it (`POST /api/aid/:id/cancel`, reason required, no undo); others get 404. Changing the category or date runs the duplicate check again. Cancelled aid stays in the history but counts in no warning and no total, and its reason is shown only to that charity and admins.
 
 ## Managed lists
 

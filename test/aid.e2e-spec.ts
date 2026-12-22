@@ -218,6 +218,124 @@ describe('Aid (e2e)', () => {
     await post('/indigents/search', admin, { served: true }).expect(403);
   });
 
+  const put = (path: string, cookie: string, body: object) =>
+    t.http().put(`/api${path}`).set('Cookie', cookie).send(body);
+  const record = async (id: string, cookie: string, overrides: object = {}) =>
+    (await post('/aid', cookie, aid([id], overrides)).expect(201)).body
+      .records[0].id as string;
+  const correction = (overrides: object = {}) => {
+    const { people: _, ...body } = aid([]);
+    return { ...body, ...overrides };
+  };
+
+  it('corrects a saved record, warning again only when the category or date moves', async () => {
+    const id = await person();
+    await record(id, other, { aidDate: daysAgo(20) });
+    const mine = await record(id, owner);
+
+    // Its own record never warns about itself, and a new amount needs no check
+    await put(`/aid/${mine}`, owner, correction({ value: 3 })).expect(204);
+    await put(`/aid/${mine}`, owner, correction({ value: 3 })).expect(204);
+    const closer = correction({ value: 3, aidDate: daysAgo(10) });
+    const warned = await put(`/aid/${mine}`, owner, closer).expect(409);
+    expect(warned.body).toMatchObject({
+      code: 'DUPLICATE_AID',
+      details: { warnings: [{ indigentId: id, aid: [{ quantity: 1 }] }] },
+    });
+    await put(`/aid/${mine}`, owner, {
+      ...closer,
+      reason: 'حالة طارئة',
+    }).expect(204);
+    // The reason stays while category and date do
+    await put(`/aid/${mine}`, owner, { ...closer, notes: 'x' }).expect(204);
+    const row = () => t.prisma.aid.findUniqueOrThrow({ where: { id: mine } });
+    expect(await row()).toMatchObject({
+      duplicateOverrideReason: 'حالة طارئة',
+      notes: 'x',
+    });
+    // Another category moves the value to its own column and drops the reason
+    await put(
+      `/aid/${mine}`,
+      owner,
+      correction({ categoryId: money, value: 250.5 }),
+    ).expect(204);
+    expect(await row()).toMatchObject({
+      quantity: null,
+      duplicateOverrideReason: null,
+      notes: null,
+    });
+    expect((await row()).amount?.toNumber()).toBe(250.5);
+
+    const log = await t.prisma.auditLog.findMany({
+      where: { entityId: mine, action: 'aid.corrected' },
+      orderBy: { id: 'asc' },
+    });
+    expect(log).toHaveLength(4); // the one without a change is not logged
+    expect(log[0]).toMatchObject({
+      before: { quantity: 1 },
+      after: { quantity: 3 },
+    });
+  });
+
+  it('keeps cancelled aid in the lists, but out of warnings and totals', async () => {
+    const id = await person();
+    const given = { categoryId: money, value: 400 };
+    const mine = await record(id, owner, given);
+    await post(`/aid/${mine}/cancel`, owner, { reason: ' ' }).expect(400);
+    await post(`/aid/${mine}/cancel`, owner, { reason: 'خطأ' }).expect(204);
+
+    expect((await history(id, owner)).items).toMatchObject([
+      { id: mine, status: 'cancelled', cancelReason: 'خطأ' },
+    ]);
+    // Others see that it was cancelled, not why
+    expect((await history(id, other)).items).toMatchObject([
+      { id: mine, status: 'cancelled', cancelReason: null },
+    ]);
+    const list = (
+      await get(`/aid?categoryId=${money}&status=cancelled`, owner).expect(200)
+    ).body;
+    expect(list).toMatchObject({ money: 0, cancelled: list.total });
+    expect(list.items.map((i: { id: string }) => i.id)).toContain(mine);
+    const served = await post('/indigents/search', owner, { served: true });
+    expect(served.body.items.map((i: { id: string }) => i.id)).not.toContain(
+      id,
+    );
+
+    await record(id, other, given); // no warning any more
+    const again = await post(`/aid/${mine}/cancel`, owner, { reason: 'x' });
+    expect(again.status).toBe(409);
+    expect(again.body.details).toEqual({ field: 'aid' });
+    await put(`/aid/${mine}`, owner, correction()).expect(409);
+  });
+
+  it("keeps another charity's aid out of reach, and private aid hidden throughout", async () => {
+    const id = await person();
+    const secret = await record(id, owner, { visibility: 'private' });
+    for (const cookie of [other, admin, viewer]) {
+      const status = cookie === other ? 404 : 403;
+      await put(`/aid/${secret}`, cookie, correction()).expect(status);
+      await post(`/aid/${secret}/cancel`, cookie, { reason: 'x' }).expect(
+        status,
+      );
+    }
+    const hidden = async () => {
+      for (const cookie of [other, admin])
+        expect(await history(id, cookie)).toMatchObject({
+          total: 0,
+          items: [],
+        });
+      expect((await history(id, viewer)).total).toBe(1);
+    };
+    await put(
+      `/aid/${secret}`,
+      owner,
+      correction({ visibility: 'private', value: 2 }),
+    ).expect(204);
+    await hidden();
+    await post(`/aid/${secret}/cancel`, owner, { reason: 'x' }).expect(204);
+    await hidden();
+  });
+
   it('refuses bad data, unknown people, off categories and platform users', async () => {
     const id = await person();
     const bad = await post(

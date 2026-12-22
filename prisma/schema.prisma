@@ -66,7 +66,8 @@ model User {
   auditLogs          AuditLog[]
   submittedRequests  IndigentRequest[] @relation("RequestSubmitter")
   reviewedRequests   IndigentRequest[] @relation("RequestReviewer")
-  recordedAid        Aid[]
+  recordedAid        Aid[]             @relation("AidRecorder")
+  cancelledAid       Aid[]             @relation("AidCanceller")
 
   @@index([charityId])
   @@map("users")
@@ -256,7 +257,7 @@ model IndigentRequest {
   nationalId    String?               @map("national_id") @db.Char(14)
   charityId     String?               @map("charity_id") @db.Uuid
   submittedById String                @map("submitted_by") @db.Uuid
-  /// Full data for add, changed fields only for edit
+  /// Full data for add; for edit { before, after } with the changed fields only
   payload       Json
   reason        String?
   status        IndigentRequestStatus @default(pending)
@@ -272,6 +273,7 @@ model IndigentRequest {
 
   @@index([status, submittedAt])
   @@index([nationalId])
+  @@index([indigentId])
   @@map("indigent_requests")
 }
 
@@ -325,12 +327,16 @@ model Aid {
   batchId                 String?       @map("batch_id") @db.Uuid
   recordedById            String        @map("recorded_by") @db.Uuid
   status                  AidStatus     @default(active)
+  cancelReason            String?       @map("cancel_reason")
+  cancelledById           String?       @map("cancelled_by") @db.Uuid
+  cancelledAt             DateTime?     @map("cancelled_at") @db.Timestamptz
   createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
-  indigent   Indigent    @relation(fields: [indigentId], references: [id])
-  charity    Charity     @relation(fields: [charityId], references: [id])
-  category   AidCategory @relation(fields: [categoryId], references: [id])
-  recordedBy User        @relation(fields: [recordedById], references: [id])
+  indigent    Indigent    @relation(fields: [indigentId], references: [id])
+  charity     Charity     @relation(fields: [charityId], references: [id])
+  category    AidCategory @relation(fields: [categoryId], references: [id])
+  recordedBy  User        @relation("AidRecorder", fields: [recordedById], references: [id])
+  cancelledBy User?       @relation("AidCanceller", fields: [cancelledById], references: [id])
 
   @@index([indigentId, categoryId, aidDate])
   @@index([charityId, aidDate])

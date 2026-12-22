@@ -1,8 +1,18 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import {
+  changesSchema,
+  type IndigentChanges,
   type IndigentInput,
   type IndigentSearch,
   indigentSchema,
@@ -41,8 +51,21 @@ export class IndigentsController {
 
   @RequirePermission('indigents.search')
   @Get(':id')
-  get(@Param('id', { schema: idParam }) id: string) {
-    return this.indigents.get(id);
+  get(
+    @CurrentActor() actor: Actor,
+    @Param('id', { schema: idParam }) id: string,
+  ) {
+    return this.indigents.get(actor, id);
+  }
+
+  @RequirePermission('indigents.review')
+  @Patch(':id')
+  @HttpCode(204)
+  async edit(
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: changesSchema }) body: IndigentChanges,
+  ) {
+    await this.indigents.edit(id, body);
   }
 
   @RequirePermission('indigents.review')

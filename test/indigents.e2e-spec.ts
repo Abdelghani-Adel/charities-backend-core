@@ -61,12 +61,13 @@ describe('Indigent registry (e2e)', () => {
   });
 
   const call =
-    (method: 'get' | 'post' | 'put') =>
+    (method: 'get' | 'post' | 'put' | 'patch') =>
     (path: string, cookie: string, body?: object) =>
       t.http()[method](`/api${path}`).set('Cookie', cookie).send(body);
   const get = call('get');
   const post = call('post');
   const put = call('put');
+  const patch = call('patch');
   const lookup = async (nationalId: string, cookie: string) =>
     (await post('/indigents/lookup', cookie, { nationalId }).expect(200)).body;
   const submit = async (body: object, cookie = owner) =>
@@ -175,6 +176,192 @@ describe('Indigent registry (e2e)', () => {
     expect(listed.total).toBe(listed.counts.rejected);
     const others = (await get('/indigent-requests', otherCharity)).body;
     expect(others.items).toEqual([]);
+  });
+
+  describe('editing', () => {
+    const register = async (overrides: object = {}) => {
+      const body = person(overrides);
+      const res = await post('/indigents', reviewer, body).expect(201);
+      return { ...body, id: res.body.id as string };
+    };
+    const profile = async (id: string, cookie: string) =>
+      (await get(`/indigents/${id}`, cookie).expect(200)).body;
+    const ask = (indigentId: string, changes: object, cookie = owner) =>
+      post('/indigent-requests/edit', cookie, {
+        indigentId,
+        changes,
+        reason: 'تغير الوضع',
+      });
+
+    it('shows a charity edit before and after, and applies it once approved', async () => {
+      const known = await register();
+      const phone = newPhone();
+      const other = await t.prisma.indigentType.findFirstOrThrow({
+        where: { isActive: true, id: { not: choices.typeIds[0] } },
+      });
+      const sent = await ask(known.id, {
+        fullName: known.fullName, // the same: not part of the request
+        phones: [phone],
+        monthlyIncome: null,
+        typeIds: [other.id],
+        status: 'moved',
+      }).expect(201);
+      const requestId = sent.body.id as string;
+
+      // Nothing changes yet, and one edit per charity waits at a time
+      expect(await profile(known.id, owner)).toMatchObject({
+        phones: known.phones,
+        status: 'active',
+        openEdits: [{ requestId, status: 'pending', own: true }],
+      });
+      const twice = await ask(known.id, { address: 'x' }).expect(409);
+      expect(twice.body.details).toEqual({ field: 'edit' });
+      // Other charities learn that one waits, and may send their own
+      expect((await profile(known.id, otherCharity)).openEdits).toEqual([
+        { requestId: null, status: 'pending', own: false },
+      ]);
+      await get(`/indigent-requests/${requestId}`, otherCharity).expect(404);
+
+      // Changed directly meanwhile: the reviewer compares with today's value
+      await patch(`/indigents/${known.id}`, reviewer, {
+        monthlyIncome: 900,
+        address: 'شارع النصر',
+      }).expect(204);
+      const seen = (
+        await get(`/indigent-requests/${requestId}`, reviewer).expect(200)
+      ).body;
+      expect(seen).toMatchObject({
+        type: 'edit',
+        reason: 'تغير الوضع',
+        nationalId: known.nationalId,
+        fullName: known.fullName,
+        before: {
+          phones: known.phones,
+          monthlyIncome: 900,
+          types: [{ nameAr: 'أرامل' }],
+          status: 'active',
+        },
+        after: {
+          phones: [phone],
+          monthlyIncome: null,
+          types: [{ nameAr: other.nameAr }],
+          status: 'moved',
+        },
+      });
+      expect(Object.keys(seen.after)).not.toContain('fullName');
+
+      const approved = await post(
+        `/indigent-requests/${requestId}/approve`,
+        reviewer,
+        {},
+      ).expect(200);
+      expect(approved.body).toEqual({ indigentId: known.id });
+      expect(await profile(known.id, owner)).toMatchObject({
+        phones: [phone],
+        monthlyIncome: null,
+        types: [{ id: other.id }],
+        status: 'moved',
+        address: 'شارع النصر', // not in the request, so not touched
+        openEdits: [],
+      });
+      // Looking back still shows what was replaced
+      const decided = (await get(`/indigent-requests/${requestId}`, owner))
+        .body;
+      expect(decided.before).toMatchObject({
+        phones: known.phones,
+        monthlyIncome: 900,
+      });
+      const log = await t.prisma.auditLog.findMany({
+        where: { entityId: known.id, action: 'indigent.updated' },
+        orderBy: { id: 'asc' },
+      });
+      expect(log[1]).toMatchObject({
+        before: { status: 'active' },
+        after: { status: 'moved' },
+      });
+
+      const edits = (
+        await get('/indigent-requests?type=edit&status=approved', owner)
+      ).body;
+      expect(edits.items).toMatchObject([{ id: requestId, type: 'edit' }]);
+      expect(edits.items[0].fields.sort()).toEqual([
+        'monthlyIncome',
+        'phones',
+        'status',
+        'typeIds',
+      ]);
+    });
+
+    it('sends an edit back to be completed', async () => {
+      const known = await register();
+      const { id } = (await ask(known.id, { address: 'قديم' }).expect(201))
+        .body;
+      await post(`/indigent-requests/${id}/request-changes`, reviewer, {
+        note: 'أين؟',
+      }).expect(204);
+      expect((await profile(known.id, owner)).openEdits).toMatchObject([
+        { requestId: id, status: 'changes_requested' },
+      ]);
+      expect((await profile(known.id, otherCharity)).openEdits).toEqual([]);
+
+      const body = { changes: { address: 'شارع البحر' }, reason: 'انتقال' };
+      await put(`/indigent-requests/${id}/edit`, otherCharity, body).expect(
+        404,
+      );
+      await put(`/indigent-requests/${id}`, owner, person()).expect(404);
+      await put(`/indigent-requests/${id}/edit`, owner, body).expect(204);
+      await post(`/indigent-requests/${id}/reject`, reviewer, {
+        note: 'لا',
+      }).expect(204);
+      expect((await profile(known.id, owner)).address).toBeNull();
+    });
+
+    it('lets reviewers edit directly, the National ID too', async () => {
+      const known = await register();
+      const taken = await register();
+      const nationalId = newId().replace(/^\d{3}/, '275');
+      await patch(`/indigents/${known.id}`, superAdmin, {
+        nationalId,
+        fullName: 'أسماء إبراهيم',
+      }).expect(204);
+      expect(await profile(known.id, owner)).toMatchObject({
+        nationalId,
+        birthDate: `1975-${nationalId.slice(3, 5)}-${nationalId.slice(5, 7)}`,
+        phones: known.phones,
+      });
+      const found = await post('/indigents/search', owner, {
+        q: 'اسماء ابراهيم',
+      });
+      expect(found.body.total).toBeGreaterThan(0);
+
+      const clash = await patch(`/indigents/${known.id}`, reviewer, {
+        nationalId: taken.nationalId,
+      }).expect(409);
+      expect(clash.body.details).toEqual({ field: 'nationalId.registered' });
+      await patch(`/indigents/${known.id}`, owner, { address: 'x' }).expect(
+        403,
+      );
+      await patch(`/indigents/${randomUUID()}`, reviewer, {}).expect(404);
+    });
+
+    it('refuses edits that change nothing, empty a required field or come from the platform', async () => {
+      const known = await register();
+      const same = await ask(known.id, { phones: known.phones }).expect(409);
+      expect(same.body.details).toEqual({ field: 'noChanges' });
+      await ask(known.id, { phones: [] }).expect(400);
+      await ask(known.id, { typeIds: [] }).expect(400);
+      await ask(known.id, { districtId: null }).expect(400);
+      await ask(known.id, { address: 'x' }, superAdmin).expect(403);
+      await ask(randomUUID(), { address: 'x' }).expect(404);
+      // A charity cannot correct a National ID, so nothing is left to change
+      const id = await ask(known.id, { nationalId: newId() }).expect(409);
+      expect(id.body.details).toEqual({ field: 'noChanges' });
+      const off = await t.prisma.district.create({
+        data: { nameAr: 'م', nameKey: randomUUID(), isActive: false },
+      });
+      const gone = await ask(known.id, { districtId: off.id }).expect(409);
+      expect(gone.body.details).toEqual({ field: 'listChoice' });
+    });
   });
 
   it('points a reviewer at people with the same phone or birth date and name', async () => {

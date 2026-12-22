@@ -8,9 +8,11 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import {
+  type IndigentChanges,
   type IndigentInput,
   type IndigentSearch,
   normalizePhone,
+  toChangedData,
   toIndigentData,
 } from './indigents.schemas.js';
 
@@ -46,6 +48,33 @@ const PROFILE = {
   updatedAt: true,
   createdByCharity: { select: { nameAr: true, nameEn: true } },
 } satisfies Prisma.IndigentSelect;
+
+/** What an edit may change (FR-C5, FR-C9). */
+const EDITABLE = {
+  nationalId: true,
+  fullName: true,
+  phones: true,
+  districtId: true,
+  types: { select: { typeId: true } },
+  address: true,
+  maritalStatus: true,
+  dependentsCount: true,
+  occupation: true,
+  monthlyIncome: true,
+  healthConditions: true,
+  needsDescription: true,
+  status: true,
+} satisfies Prisma.IndigentSelect;
+
+/** Some of a person's fields, as stored in an edit request and the audit log. */
+export type EditValues = Partial<Record<keyof IndigentChanges, unknown>>;
+
+/** Types are a set; everything else is compared as it is. */
+const same = (a: unknown, b: unknown, key: string) => {
+  const text = (value: unknown) =>
+    JSON.stringify(key === 'typeIds' ? [...(value as string[])].sort() : value);
+  return text(a) === text(b);
+};
 
 /** Dates without a time, and the types without their link rows. */
 const toItem = <T extends { birthDate: Date; types: { type: unknown }[] }>(
@@ -154,7 +183,7 @@ export class IndigentsService {
     };
   }
 
-  async get(id: string) {
+  async get(actor: Actor, id: string) {
     const row = await this.prisma.indigent.findUnique({
       where: { id },
       select: PROFILE,
@@ -163,7 +192,145 @@ export class IndigentsService {
     return {
       ...toItem(row),
       monthlyIncome: row.monthlyIncome?.toNumber() ?? null,
+      openEdits: await this.openEdits(actor, id),
     };
+  }
+
+  /**
+   * Edits of this person still waiting (UC-03): everyone learns that one is
+   * under review, but only its own charity and reviewers can open it.
+   */
+  private async openEdits(actor: Actor, indigentId: string) {
+    const rows = await this.prisma.indigentRequest.findMany({
+      where: {
+        type: 'edit',
+        indigentId,
+        OR: [
+          { status: 'pending' },
+          ...(actor.charityId
+            ? [
+                {
+                  status: 'changes_requested' as const,
+                  charityId: actor.charityId,
+                },
+              ]
+            : []),
+        ],
+      },
+      orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, status: true, charityId: true },
+    });
+    return rows.map(({ id, status, charityId }) => {
+      const own = charityId !== null && charityId === actor.charityId;
+      return {
+        requestId: own || can(actor, 'indigents.review') ? id : null,
+        status,
+        own,
+      };
+    });
+  }
+
+  /** Changes without a request (FR-C12). */
+  async edit(id: string, changes: IndigentChanges) {
+    await this.prisma.$transaction(async (tx) => {
+      const { before, after } = await this.compare(id, changes, tx);
+      await this.assertNewChoices(before, after, tx);
+      await this.write(id, before, after, tx);
+    });
+  }
+
+  /** Applies an approved edit. Returns the values it replaced, for looking back at the request. */
+  async applyChanges(id: string, changes: IndigentChanges, tx: Tx) {
+    const { current, before, after } = await this.compare(id, changes, tx);
+    await this.write(id, before, after, tx);
+    return current;
+  }
+
+  /** The area and types must be offered, except types the person already has. */
+  async assertNewChoices(before: EditValues, after: IndigentChanges, tx: Tx) {
+    const had = (before.typeIds ?? []) as string[];
+    await this.lists.assertOffered(
+      {
+        districtId: after.districtId,
+        typeIds: after.typeIds?.filter((typeId) => !had.includes(typeId)),
+      },
+      tx,
+    );
+  }
+
+  private async write(
+    id: string,
+    before: EditValues,
+    after: IndigentChanges,
+    tx: Tx,
+  ) {
+    if (!Object.keys(after).length) return;
+    if (after.nationalId) await this.assertFree(after.nationalId, tx);
+    const { typeIds } = after;
+    await tx.indigent.update({
+      where: { id },
+      data: {
+        ...toChangedData(after),
+        ...(typeIds && {
+          types: {
+            deleteMany: {},
+            create: typeIds.map((typeId) => ({ typeId })),
+          },
+        }),
+      },
+    });
+    await this.audit.record(
+      {
+        action: 'indigent.updated',
+        entityType: 'indigent',
+        entityId: id,
+        before,
+        after,
+      },
+      tx,
+    );
+  }
+
+  /**
+   * What the changes would really change. Locks the person until the
+   * transaction ends, so two edits cannot cross.
+   */
+  async compare(id: string, changes: IndigentChanges, tx: Tx) {
+    await tx.$queryRaw`SELECT id FROM indigents WHERE id = ${id}::uuid FOR UPDATE`;
+    const current = await this.valuesOf(id, changes, tx);
+    const changed = Object.entries(changes).filter(
+      ([key, value]) =>
+        value !== undefined && !same(current[key as never], value, key),
+    );
+    const after = Object.fromEntries(changed) as IndigentChanges;
+    const before = Object.fromEntries(
+      changed.map(([key]) => [key, current[key as never]]),
+    ) as EditValues;
+    return { current, before, after };
+  }
+
+  /** The person's present values of the fields in `changes`. */
+  async valuesOf(
+    id: string,
+    changes: EditValues,
+    db: Tx | PrismaService = this.prisma,
+  ): Promise<EditValues> {
+    const row = await db.indigent.findUnique({
+      where: { id },
+      select: EDITABLE,
+    });
+    if (!row) throw AppError.notFound('Indigent');
+    const { types, ...columns } = row;
+    const values: Record<string, unknown> = {
+      ...columns,
+      monthlyIncome: row.monthlyIncome?.toNumber() ?? null,
+      typeIds: types.map((link) => link.typeId),
+    };
+    return Object.fromEntries(
+      Object.entries(changes)
+        .filter(([, value]) => value !== undefined)
+        .map(([key]) => [key, values[key]]),
+    );
   }
 
   /** Adds without a request (FR-C12). */
@@ -210,7 +377,13 @@ export class IndigentsService {
   }
 
   /** The names behind a request's choices, off entries too. */
-  async namesOf({ districtId, typeIds }: IndigentInput) {
+  async namesOf({
+    districtId,
+    typeIds = [],
+  }: {
+    districtId?: string | null;
+    typeIds?: string[];
+  }) {
     const [district, types] = await Promise.all([
       districtId
         ? this.prisma.district.findUnique({

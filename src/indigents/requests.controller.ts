@@ -13,8 +13,12 @@ import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import {
   approveSchema,
+  type EditRequest,
+  editRequestSchema,
   type IndigentInput,
   indigentSchema,
+  type NewEditRequest,
+  newEditRequestSchema,
   refuseSchema,
   type RequestList,
   requestListSchema,
@@ -59,6 +63,24 @@ export class RequestsController {
     @Body({ schema: indigentSchema }) body: IndigentInput,
   ) {
     await this.requests.resubmit(actor, id, body);
+  }
+
+  @Post('edit')
+  submitEdit(
+    @CurrentActor() actor: Actor,
+    @Body({ schema: newEditRequestSchema }) body: NewEditRequest,
+  ) {
+    return this.requests.submitEdit(actor, body);
+  }
+
+  @Put(':id/edit')
+  @HttpCode(204)
+  async resubmitEdit(
+    @CurrentActor() actor: Actor,
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: editRequestSchema }) body: EditRequest,
+  ) {
+    await this.requests.resubmitEdit(actor, id, body);
   }
 
   @RequirePermission('indigents.review')

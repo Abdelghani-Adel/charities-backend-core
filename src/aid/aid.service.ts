@@ -5,9 +5,15 @@ import { type Actor, isCharityRole } from '../auth/actor.js';
 import { visibleAid } from '../auth/policies.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { UnitType } from '../generated/prisma/enums.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
-import type { AidHistory, AidList, RecordAid } from './aid.schemas.js';
+import type {
+  AidHistory,
+  AidList,
+  CorrectAid,
+  RecordAid,
+} from './aid.schemas.js';
 
 const NAMED = { id: true, nameAr: true, nameEn: true } as const;
 
@@ -20,6 +26,8 @@ const ROW = {
   notes: true,
   visibility: true,
   duplicateOverrideReason: true,
+  status: true,
+  cancelReason: true,
   category: { select: NAMED },
   charity: { select: NAMED },
 } satisfies Prisma.AidSelect;
@@ -62,14 +70,7 @@ export class AidService {
     const aidDate = fromDay(day);
 
     return this.prisma.$transaction(async (tx) => {
-      const category = await tx.aidCategory.findUnique({
-        where: { id: categoryId },
-      });
-      if (!category?.isActive) {
-        throw AppError.conflict('Not offered any more', {
-          field: 'aidCategory',
-        });
-      }
+      const category = await this.offeredCategory(categoryId, tx);
       const ids = people.map((p) => p.indigentId);
       const known = await tx.indigent.count({ where: { id: { in: ids } } });
       if (known !== ids.length) throw AppError.notFound('Indigent');
@@ -79,20 +80,8 @@ export class AidService {
         { ids, categoryId, aidDate, days: category.duplicateWindowDays },
         tx,
       );
-      if (people.some((p) => similar.has(p.indigentId) && !p.reason)) {
-        throw new AppError(
-          ErrorCode.DUPLICATE_AID,
-          HttpStatus.CONFLICT,
-          'Similar aid was given recently',
-          {
-            days: category.duplicateWindowDays,
-            warnings: [...similar].map(([indigentId, aid]) => ({
-              indigentId,
-              aid,
-            })),
-          },
-        );
-      }
+      if (people.some((p) => similar.has(p.indigentId) && !p.reason))
+        throw duplicateAid(category.duplicateWindowDays, similar);
 
       const batchId = people.length > 1 ? randomUUID() : null;
       const rows = people.map(({ indigentId, reason }) => ({
@@ -101,8 +90,7 @@ export class AidService {
         indigentId,
         charityId,
         categoryId,
-        amount: category.unitType === 'money' ? value : null,
-        quantity: category.unitType === 'quantity' ? value : null,
+        ...measured(category, value),
         aidDate,
         // A reason answers a warning; without one there is nothing to answer
         duplicateOverrideReason: similar.has(indigentId) ? reason : null,
@@ -130,6 +118,132 @@ export class AidService {
   }
 
   /**
+   * Corrects one of the charity's own records (FR-D6). A new category or date
+   * is checked for similar aid again, and the reason then answers that check;
+   * otherwise the reason given when it was recorded stays.
+   */
+  async correct(actor: Actor, id: string, input: CorrectAid) {
+    const { value, reason, aidDate: day, ...details } = input;
+    await this.prisma.$transaction(async (tx) => {
+      const current = await this.ownActive(actor, id, tx);
+      const aidDate = fromDay(day);
+      const moved =
+        details.categoryId !== current.categoryId ||
+        day !== toDay(current.aidDate);
+      // The category on record stays allowed after it is switched off
+      const category =
+        details.categoryId === current.categoryId
+          ? current.category
+          : await this.offeredCategory(details.categoryId, tx);
+
+      let { duplicateOverrideReason } = current;
+      if (moved) {
+        const days = category.duplicateWindowDays;
+        const similar = await this.similar(
+          actor,
+          {
+            ids: [current.indigentId],
+            categoryId: category.id,
+            aidDate,
+            days,
+            except: id,
+          },
+          tx,
+        );
+        if (similar.size && !reason) throw duplicateAid(days, similar);
+        duplicateOverrideReason = similar.size ? (reason ?? null) : null;
+      }
+
+      const was = {
+        categoryId: current.categoryId,
+        aidDate: toDay(current.aidDate),
+        amount: current.amount?.toNumber() ?? null,
+        quantity: current.quantity?.toNumber() ?? null,
+        description: current.description,
+        notes: current.notes,
+        visibility: current.visibility,
+        duplicateOverrideReason: current.duplicateOverrideReason,
+      };
+      const next = {
+        ...details,
+        description: details.description ?? null,
+        notes: details.notes ?? null,
+        aidDate: day,
+        ...measured(category, value),
+        duplicateOverrideReason,
+      };
+      const changed = (Object.keys(was) as (keyof typeof was)[]).filter(
+        (key) => was[key] !== next[key],
+      );
+      if (!changed.length) return;
+      await tx.aid.update({ where: { id }, data: { ...next, aidDate } });
+      const pick = (values: typeof was) =>
+        Object.fromEntries(changed.map((key) => [key, values[key]]));
+      await this.audit.record(
+        {
+          action: 'aid.corrected',
+          entityType: 'aid',
+          entityId: id,
+          before: pick(was),
+          after: pick(next),
+        },
+        tx,
+      );
+    });
+  }
+
+  /** Cancelled aid stays in the lists, marked, but no longer counts or warns (BR-6). */
+  async cancel(actor: Actor, id: string, reason: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.ownActive(actor, id, tx);
+      await tx.aid.update({
+        where: { id },
+        data: {
+          status: 'cancelled',
+          cancelReason: reason,
+          cancelledById: actor.id,
+          cancelledAt: new Date(),
+        },
+      });
+      await this.audit.record(
+        {
+          action: 'aid.cancelled',
+          entityType: 'aid',
+          entityId: id,
+          before: { status: 'active' },
+          after: { status: 'cancelled', cancelReason: reason },
+        },
+        tx,
+      );
+    });
+  }
+
+  /**
+   * A record the actor's charity may still change, locked until the transaction
+   * ends. Another charity's is "not found", so ids tell nothing about private aid.
+   */
+  private async ownActive(actor: Actor, id: string, tx: Tx) {
+    const { charityId } = actor;
+    if (!charityId) throw AppError.forbidden();
+    await tx.$queryRaw`SELECT id FROM aid WHERE id = ${id}::uuid FOR UPDATE`;
+    const row = await tx.aid.findFirst({
+      where: { id, charityId },
+      include: { category: true },
+    });
+    if (!row) throw AppError.notFound('Aid');
+    if (row.status !== 'active')
+      throw AppError.conflict('Aid is cancelled', { field: 'aid' });
+    return row;
+  }
+
+  private async offeredCategory(id: string, tx: Tx) {
+    const category = await tx.aidCategory.findUnique({ where: { id } });
+    if (!category?.isActive)
+      throw AppError.conflict('Not offered any more', { field: 'aidCategory' });
+    return category;
+  }
+
+  /**
    * Aid of the same category within the category's window, by person. Counts
    * both ways from the date, so aid entered late is compared with what was
    * given after it too. Only aid the user may see: another charity's private
@@ -137,12 +251,20 @@ export class AidService {
    */
   private async similar(
     actor: Actor,
-    aid: { ids: string[]; categoryId: string; aidDate: Date; days: number },
+    aid: {
+      ids: string[];
+      categoryId: string;
+      aidDate: Date;
+      days: number;
+      /** The record being corrected does not warn about itself */
+      except?: string;
+    },
     tx: Tx,
   ) {
     const rows = await tx.aid.findMany({
       where: {
         AND: visibleAid(actor),
+        id: aid.except && { not: aid.except },
         status: 'active',
         indigentId: { in: aid.ids },
         categoryId: aid.categoryId,
@@ -170,11 +292,11 @@ export class AidService {
     const where: Prisma.AidWhereInput = {
       ...filters,
       charityId,
-      status: 'active',
       aidDate: month ? monthRange(month) : undefined,
     };
     const [totals, rows] = await Promise.all([
-      this.prisma.aid.aggregate({
+      this.prisma.aid.groupBy({
+        by: ['status'],
         where,
         _count: true,
         _sum: { amount: true },
@@ -190,9 +312,14 @@ export class AidService {
         },
       }),
     ]);
+    const active = totals.find((group) => group.status === 'active');
+    const cancelled =
+      totals.find((group) => group.status === 'cancelled')?._count ?? 0;
     return {
-      total: totals._count,
-      money: totals._sum.amount?.toNumber() ?? 0,
+      total: (active?._count ?? 0) + cancelled,
+      /** How many of them are cancelled; their money is not counted */
+      cancelled,
+      money: active?._sum.amount?.toNumber() ?? 0,
       pageSize: PAGE_SIZE,
       items: rows.map(({ recordedBy, ...row }) => ({
         ...toItem(row),
@@ -211,7 +338,6 @@ export class AidService {
       AND: visibleAid(actor),
       indigentId,
       categoryId,
-      status: 'active',
     };
     const [person, total, rows] = await Promise.all([
       this.prisma.indigent.count({ where: { id: indigentId } }),
@@ -231,15 +357,32 @@ export class AidService {
     };
   }
 
-  /** The reason for giving again is for the charity that wrote it and the platform. */
+  /** The reasons for giving again and for cancelling are for the charity that wrote them and the platform. */
   private forReader(actor: Actor, row: Row) {
     const item = toItem(row);
     const own = row.charity.id === actor.charityId;
     return own || !isCharityRole(actor.role)
       ? item
-      : { ...item, duplicateOverrideReason: null };
+      : { ...item, duplicateOverrideReason: null, cancelReason: null };
   }
 }
+
+/** The value goes in the column the category is measured in. */
+const measured = ({ unitType }: { unitType: UnitType }, value: number) => ({
+  amount: unitType === 'money' ? value : null,
+  quantity: unitType === 'quantity' ? value : null,
+});
+
+const duplicateAid = (days: number, similar: Map<string, unknown>) =>
+  new AppError(
+    ErrorCode.DUPLICATE_AID,
+    HttpStatus.CONFLICT,
+    'Similar aid was given recently',
+    {
+      days,
+      warnings: [...similar].map(([indigentId, aid]) => ({ indigentId, aid })),
+    },
+  );
 
 function monthRange(month: string) {
   const start = fromDay(`${month}-01`);
