@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { correctAidSchema } from '../aid/aid.schemas.js';
 import { pageParam } from '../common/paging.js';
 import {
   optionalText,
@@ -102,6 +103,21 @@ export const newEditRequestSchema = editRequestSchema.extend({
   indigentId: z.uuid(),
 });
 export type NewEditRequest = z.infer<typeof newEditRequestSchema>;
+
+/** A charity asks to change aid it recorded more than 24 hours ago (FR-D6). */
+export const aidRequestSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('aid_correct'),
+    changes: correctAidSchema,
+    reason: requiredText(500),
+  }),
+  z.object({ type: z.literal('aid_cancel'), reason: requiredText(500) }),
+]);
+export type AidRequest = z.infer<typeof aidRequestSchema>;
+export const newAidRequestSchema = z
+  .object({ aidId: z.uuid() })
+  .and(aidRequestSchema);
+export type NewAidRequest = z.infer<typeof newAidRequestSchema>;
 
 /** A row of an imported list: old lists often lack a phone, an area or a type. */
 export const importRowSchema = indigentSchema

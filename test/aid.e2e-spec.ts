@@ -18,6 +18,8 @@ describe('Aid (e2e)', () => {
   let other: string;
   let admin: string;
   let viewer: string;
+  let reviewer: string;
+  let fullReviewer: string;
   let food: string;
   let money: string;
 
@@ -33,6 +35,11 @@ describe('Aid (e2e)', () => {
     });
     admin = await signIn({ role: 'admin' });
     viewer = await signIn({ role: 'admin', grants: ['reports_view_all'] });
+    reviewer = await signIn({ role: 'admin', grants: ['indigents_review'] });
+    fullReviewer = await signIn({
+      role: 'admin',
+      grants: ['indigents_review', 'reports_view_all'],
+    });
     const category = async (unitType: 'money' | 'quantity') => {
       const name = `فئة ${randomUUID()}`;
       const data = { nameAr: name, nameKey: name, unitType };
@@ -334,6 +341,180 @@ describe('Aid (e2e)', () => {
     await hidden();
     await post(`/aid/${secret}/cancel`, owner, { reason: 'x' }).expect(204);
     await hidden();
+  });
+
+  /** Moves the recording more than a day back, when its charity can only ask */
+  const lock = (id: string, hours = 25) =>
+    t.prisma.aid.update({
+      where: { id },
+      data: { createdAt: new Date(Date.now() - hours * 3_600_000) },
+    });
+  const ask = (cookie: string, body: object) =>
+    post('/indigent-requests/aid', cookie, body);
+  const decide = (id: string, verb: string, cookie: string, note?: string) =>
+    post(`/indigent-requests/${id}/${verb}`, cookie, { note });
+  const conflict = async (sent: ReturnType<typeof ask>, field: string) => {
+    const res = await sent;
+    expect(res.status).toBe(409);
+    expect(res.body.details).toEqual({ field });
+  };
+
+  it('needs a request 24 hours after recording, which a reviewer approves', async () => {
+    const id = await person();
+    const mine = await record(id, owner);
+    const change = {
+      type: 'aid_correct',
+      aidId: mine,
+      changes: correction({ value: 5 }),
+      reason: 'خطأ في العدد',
+    };
+    // Directly until then, by request only after
+    await conflict(ask(owner, change), 'aidUnlocked');
+    await lock(mine, 23);
+    await put(`/aid/${mine}`, owner, correction({ value: 2 })).expect(204);
+    await lock(mine);
+    await conflict(
+      put(`/aid/${mine}`, owner, correction({ value: 5 })),
+      'aidLocked',
+    );
+    await conflict(
+      post(`/aid/${mine}/cancel`, owner, { reason: 'x' }),
+      'aidLocked',
+    );
+
+    await ask(owner, { ...change, reason: ' ' }).expect(400);
+    await ask(other, change).expect(404);
+    await ask(reviewer, change).expect(403);
+    await conflict(
+      ask(owner, { ...change, changes: correction({ value: 2 }) }),
+      'noChanges',
+    );
+    const { id: request } = (await ask(owner, change).expect(201)).body;
+    await conflict(
+      ask(owner, { type: 'aid_cancel', aidId: mine, reason: 'x' }),
+      'aidRequest',
+    );
+
+    // Nothing changed yet; only its charity sees that a request is open
+    const [own] = (await history(id, owner)).items;
+    expect(own).toMatchObject({
+      quantity: 2,
+      locked: true,
+      request: { id: request, status: 'pending' },
+    });
+    expect((await history(id, other)).items[0].request).toBeNull();
+    await get(`/indigent-requests/${request}`, other).expect(404);
+    await get(`/indigent-requests/${request}`, admin).expect(403);
+    const seen = await get(`/indigent-requests/${request}`, reviewer);
+    expect(seen.body).toMatchObject({
+      type: 'aid_correct',
+      fullName: 'سعيد إبراهيم',
+      fields: ['quantity'],
+      reason: 'خطأ في العدد',
+      before: { quantity: 2 },
+      after: { quantity: 5 },
+      aid: { id: mine, quantity: 2 },
+      similar: [],
+    });
+
+    // Returned, completed, approved
+    await decide(request, 'request-changes', reviewer, 'كم؟').expect(204);
+    const again = { ...change, changes: correction({ value: 6 }) };
+    await put(`/indigent-requests/${request}/aid`, owner, again).expect(204);
+    await decide(request, 'approve', owner).expect(403);
+    await decide(request, 'approve', reviewer).expect(200);
+    await decide(request, 'approve', reviewer).expect(409);
+    expect((await history(id, owner)).items[0]).toMatchObject({
+      quantity: 6,
+      request: null,
+    });
+    const actions = await t.prisma.auditLog.findMany({
+      where: { entityId: { in: [mine, request] } },
+      orderBy: { id: 'asc' },
+      select: { action: true },
+    });
+    expect(actions.map((a) => a.action)).toEqual([
+      'aid.recorded',
+      'aid.corrected',
+      'aid_request.submitted',
+      'aid_request.changes_requested',
+      'aid_request.resubmitted',
+      'aid_request.approved',
+      'aid.corrected',
+    ]);
+  });
+
+  it('cancels older aid once approved, and leaves it when rejected', async () => {
+    const id = await person();
+    const mine = await record(id, owner);
+    await lock(mine);
+    const cancel = { type: 'aid_cancel', aidId: mine, reason: 'سجلت مرتين' };
+    const first = (await ask(owner, cancel).expect(201)).body.id;
+    await decide(first, 'reject', reviewer, 'غير صحيح').expect(204);
+    expect((await history(id, owner)).items[0].status).toBe('active');
+    const second = (await ask(owner, cancel).expect(201)).body.id;
+    await decide(second, 'approve', reviewer).expect(200);
+    expect((await history(id, owner)).items[0]).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'سجلت مرتين',
+    });
+    await conflict(ask(owner, cancel), 'aid');
+    await record(id, other); // no warning any more
+  });
+
+  it('checks a requested date for similar aid and shows it to the reviewer', async () => {
+    const id = await person();
+    await record(id, other, { aidDate: daysAgo(20) });
+    const mine = await record(id, owner);
+    await lock(mine);
+    const closer = correction({ aidDate: daysAgo(10) });
+    const change = {
+      type: 'aid_correct',
+      aidId: mine,
+      changes: closer,
+      reason: 'التاريخ خطأ',
+    };
+    const warned = await ask(owner, change).expect(409);
+    expect(warned.body.code).toBe('DUPLICATE_AID');
+    const { id: request } = (
+      await ask(owner, {
+        ...change,
+        changes: { ...closer, reason: 'أسرة كبيرة' },
+      }).expect(201)
+    ).body;
+    const { body } = await get(`/indigent-requests/${request}`, reviewer);
+    expect(body.fields.sort()).toEqual(['aidDate', 'duplicateOverrideReason']);
+    expect(body.similar).toMatchObject([{ aidDate: daysAgo(20) }]);
+    const own = await get(`/indigent-requests/${request}`, owner);
+    expect(own.body.similar).toEqual([]);
+    await decide(request, 'approve', reviewer).expect(200);
+    expect((await history(id, owner)).items[0]).toMatchObject({
+      aidDate: daysAgo(10),
+      duplicateOverrideReason: 'أسرة كبيرة',
+    });
+  });
+
+  it('shows requests about private aid only to reviewers who may see it', async () => {
+    const mine = await record(await person(), owner, { visibility: 'private' });
+    await lock(mine);
+    const pending = async (cookie: string) =>
+      (await get('/indigent-requests?type=aid_correct', cookie).expect(200))
+        .body.counts.pending as number;
+    const [some, all] = [await pending(reviewer), await pending(fullReviewer)];
+    const { id: request } = (
+      await ask(owner, {
+        type: 'aid_correct',
+        aidId: mine,
+        changes: correction({ visibility: 'public' }),
+        reason: 'x',
+      }).expect(201)
+    ).body;
+    expect(await pending(reviewer)).toBe(some);
+    expect(await pending(fullReviewer)).toBe(all + 1);
+    await get(`/indigent-requests/${request}`, reviewer).expect(404);
+    await decide(request, 'approve', reviewer).expect(404);
+    await decide(request, 'approve', fullReviewer).expect(200);
+    await get(`/indigent-requests/${request}`, reviewer).expect(200);
   });
 
   it('refuses bad data, unknown people, off categories and platform users', async () => {

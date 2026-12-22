@@ -1,17 +1,23 @@
 import { Injectable } from '@nestjs/common';
+import { type AidChange, AidService } from '../aid/aid.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
-import { charityScope } from '../auth/policies.js';
+import { charityScope, visibleAid } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { IndigentRequestStatus } from '../generated/prisma/enums.js';
+import type {
+  IndigentRequestStatus,
+  IndigentRequestType,
+} from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type {
+  AidRequest,
   EditRequest,
   IndigentChanges,
   IndigentInput,
+  NewAidRequest,
   NewEditRequest,
   RequestList,
 } from './indigents.schemas.js';
@@ -24,6 +30,7 @@ const SELECT = {
   status: true,
   nationalId: true,
   indigentId: true,
+  aidId: true,
   payload: true,
   reason: true,
   indigent: { select: { nationalId: true, fullName: true } },
@@ -43,33 +50,47 @@ interface Edit {
 }
 
 const toItem = ({ payload, submittedBy, indigent, ...row }: Row) => {
-  const edit = row.type === 'edit';
-  const person = edit ? indigent : (payload as unknown as IndigentInput);
+  const add = row.type === 'add';
+  const person = add ? (payload as unknown as IndigentInput) : indigent;
   return {
     ...row,
     nationalId: person?.nationalId ?? null,
     fullName: person?.fullName ?? '',
-    /** What an edit changes */
-    fields: edit ? Object.keys((payload as unknown as Edit).after) : [],
+    /** What an edit or a correction changes */
+    fields: add ? [] : Object.keys((payload as unknown as Edit).after),
     submittedBy: submittedBy.fullName,
   };
 };
 
-/** Requests to add someone to the registry or edit them (FR-C4 to FR-C6, FR-C9). */
+const isAidRequest = (type: IndigentRequestType) =>
+  type === 'aid_correct' || type === 'aid_cancel';
+
+/**
+ * What charities ask the platform to decide: adding someone to the registry or
+ * editing them (FR-C4 to FR-C6, FR-C9), and changing older aid (FR-D6).
+ */
 @Injectable()
 export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly indigents: IndigentsService,
+    private readonly aid: AidService,
     private readonly lists: ListsService,
     private readonly audit: AuditService,
   ) {}
 
-  /** A charity's own requests, or every charity's for a reviewer. */
+  /**
+   * A charity's own requests, or every charity's for a reviewer, except those
+   * about private aid the reviewer may not know of (BR-3).
+   */
   private scope(actor: Actor): Prisma.IndigentRequestWhereInput {
     if (!isCharityRole(actor.role) && !can(actor, 'indigents.review'))
       throw AppError.forbidden();
-    return charityScope(actor);
+    // isNot matches requests without aid too; an empty relation filter would not
+    const hidden = { NOT: visibleAid(actor) };
+    return can(actor, 'reports.view_all')
+      ? charityScope(actor)
+      : { ...charityScope(actor), aid: { isNot: hidden } };
   }
 
   async list(actor: Actor, { status, type, page }: RequestList) {
@@ -121,6 +142,15 @@ export class RequestsService {
     if (!row) throw AppError.notFound('Request');
     if (row.type === 'edit')
       return { ...toItem(row), ...(await this.diff(row)) };
+    if (isAidRequest(row.type)) {
+      const open =
+        row.status === 'pending' || row.status === 'changes_requested';
+      const change = row.payload as unknown as AidChange;
+      return {
+        ...toItem(row),
+        ...(await this.aid.describeRequest(actor, row.aidId!, change, open)),
+      };
+    }
     const data = row.payload as unknown as IndigentInput;
     return {
       ...toItem(row),
@@ -237,6 +267,87 @@ export class RequestsService {
     return { before, after } as Prisma.InputJsonObject;
   }
 
+  /** Asks to correct or cancel aid the charity can no longer change itself. */
+  async submitAid(actor: Actor, { aidId, ...input }: NewAidRequest) {
+    const { charityId } = actor;
+    if (!charityId) throw AppError.forbidden();
+    const { type, reason } = input;
+    return this.prisma.$transaction(async (tx) => {
+      const { indigentId, payload } = await this.checkAid(
+        actor,
+        aidId,
+        input,
+        tx,
+      );
+      const { id } = await tx.indigentRequest.create({
+        data: {
+          type,
+          aidId,
+          indigentId,
+          charityId,
+          submittedById: actor.id,
+          payload,
+          reason,
+        },
+      });
+      await this.log('submitted', id, { aidId, ...payload, reason }, tx, type);
+      return { id };
+    });
+  }
+
+  /** The same for one the reviewer returned for changes. */
+  async resubmitAid(actor: Actor, id: string, input: AidRequest) {
+    if (!actor.charityId) throw AppError.forbidden();
+    const { type, reason } = input;
+    const own = { id, type, ...this.scope(actor) };
+    await this.prisma.$transaction(async (tx) => {
+      await this.move(own, 'changes_requested', tx, async ({ aidId }) => {
+        const { payload } = await this.checkAid(actor, aidId!, input, tx);
+        await this.log(
+          'resubmitted',
+          id,
+          { aidId, ...payload, reason },
+          tx,
+          type,
+        );
+        return {
+          status: 'pending',
+          payload,
+          reason,
+          submittedById: actor.id,
+          submittedAt: new Date(),
+        };
+      });
+    });
+  }
+
+  /** What to store for it: a correction must change something, and one request per aid is under review. */
+  private async checkAid(
+    actor: Actor,
+    aidId: string,
+    input: AidRequest,
+    tx: Tx,
+  ) {
+    const correction = input.type === 'aid_correct' ? input.changes : null;
+    // Locks the aid, so sending twice at once cannot pass the check below
+    const { indigentId, before, after } = await this.aid.forRequest(
+      actor,
+      aidId,
+      correction,
+      tx,
+    );
+    const waiting = await tx.indigentRequest.findFirst({
+      where: { aidId, status: 'pending' },
+    });
+    if (waiting)
+      throw AppError.conflict('A request is under review', {
+        field: 'aidRequest',
+      });
+    if (correction && !Object.keys(after).length)
+      throw AppError.conflict('Nothing changes', { field: 'noChanges' });
+    return { indigentId, payload: { before, after } };
+  }
+
   async submit(actor: Actor, input: IndigentInput) {
     // Platform users add directly instead
     if (!actor.charityId) throw AppError.forbidden();
@@ -295,6 +406,24 @@ export class RequestsService {
         });
         return { indigentId };
       }
+      if (isAidRequest(request.type)) {
+        const { after } = request.payload as unknown as AidChange;
+        const before = await this.aid.applyRequest(
+          actor,
+          request.aidId!,
+          {
+            cancel: request.type === 'aid_cancel',
+            after,
+            reason: request.reason ?? '',
+          },
+          tx,
+        );
+        await tx.indigentRequest.update({
+          where: { id },
+          data: { payload: { before, after } },
+        });
+        return { indigentId: request.indigentId };
+      }
       const input = request.payload as unknown as IndigentInput;
       await this.indigents.assertNotRegistered(input.nationalId, tx);
       const indigentId = await this.indigents.create(
@@ -328,13 +457,14 @@ export class RequestsService {
     note: string | null | undefined,
     tx: Tx,
   ) {
-    await this.move({ id, ...this.scope(actor) }, 'pending', tx, () => ({
+    const scope = { id, ...this.scope(actor) };
+    const { type } = await this.move(scope, 'pending', tx, () => ({
       status,
       reviewNote: note ?? null,
       reviewedById: actor.id,
       reviewedAt: new Date(),
     }));
-    await this.log(status, id, { note }, tx);
+    await this.log(status, id, { note }, tx, type);
   }
 
   /** Changes a request only while it is in the expected status, so two people cannot both decide it. */
@@ -344,6 +474,7 @@ export class RequestsService {
     tx: Tx,
     change: (current: {
       indigentId: string | null;
+      aidId: string | null;
     }) =>
       | Prisma.IndigentRequestUncheckedUpdateManyInput
       | Promise<Prisma.IndigentRequestUncheckedUpdateManyInput>,
@@ -359,13 +490,21 @@ export class RequestsService {
         : { count: 0 };
     if (!count)
       throw AppError.conflict(`Request is not ${from}`, { field: 'request' });
+    return current;
   }
 
-  private log(verb: string, id: string, after: unknown, tx: Tx) {
+  private log(
+    verb: string,
+    id: string,
+    after: unknown,
+    tx: Tx,
+    type: IndigentRequestType = 'add',
+  ) {
+    const entityType = isAidRequest(type) ? 'aid_request' : 'indigent_request';
     return this.audit.record(
       {
-        action: `indigent_request.${verb}`,
-        entityType: 'indigent_request',
+        action: `${entityType}.${verb}`,
+        entityType,
         entityId: id,
         after,
       },

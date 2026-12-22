@@ -12,11 +12,15 @@ import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import {
+  type AidRequest,
+  aidRequestSchema,
   approveSchema,
   type EditRequest,
   editRequestSchema,
   type IndigentInput,
   indigentSchema,
+  type NewAidRequest,
+  newAidRequestSchema,
   type NewEditRequest,
   newEditRequestSchema,
   refuseSchema,
@@ -81,6 +85,26 @@ export class RequestsController {
     @Body({ schema: editRequestSchema }) body: EditRequest,
   ) {
     await this.requests.resubmitEdit(actor, id, body);
+  }
+
+  @RequirePermission('aid.record')
+  @Post('aid')
+  submitAid(
+    @CurrentActor() actor: Actor,
+    @Body({ schema: newAidRequestSchema }) body: NewAidRequest,
+  ) {
+    return this.requests.submitAid(actor, body);
+  }
+
+  @RequirePermission('aid.record')
+  @Put(':id/aid')
+  @HttpCode(204)
+  async resubmitAid(
+    @CurrentActor() actor: Actor,
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: aidRequestSchema }) body: AidRequest,
+  ) {
+    await this.requests.resubmitAid(actor, id, body);
   }
 
   @RequirePermission('indigents.review')

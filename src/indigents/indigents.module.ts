@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AidModule } from '../aid/aid.module.js';
 import { ListsModule } from '../lists/lists.module.js';
 import { ImportController } from './import/import.controller.js';
 import { ImportService } from './import/import.service.js';
@@ -8,7 +9,7 @@ import { RequestsController } from './requests.controller.js';
 import { RequestsService } from './requests.service.js';
 
 @Module({
-  imports: [ListsModule],
+  imports: [AidModule, ListsModule],
   controllers: [ImportController, IndigentsController, RequestsController],
   providers: [IndigentsService, RequestsService, ImportService],
 })

@@ -50,7 +50,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 - `POST /api/aid` records the same aid for one or more people, one record each (`src/aid`). Only charity users hold `aid.record`.
 - Any query that returns aid must go through `visibleAid(actor)` in `src/auth/policies.ts`: public aid, plus the actor's own charity's, or everything with `reports.view_all`. The duplicate check uses it too, so another charity's private aid never shows or causes a warning.
 - When someone already received the same category within its window, the answer is 409 `DUPLICATE_AID` with the matching aid, and nothing is saved. Sending it again with a reason for each of those people, or without them, saves it.
-- Only the charity that recorded aid can correct it (`PUT /api/aid/:id`) or cancel it (`POST /api/aid/:id/cancel`, reason required, no undo); others get 404. Changing the category or date runs the duplicate check again. Cancelled aid stays in the history but counts in no warning and no total, and its reason is shown only to that charity and admins.
+- Only the charity that recorded aid can correct it (`PUT /api/aid/:id`) or cancel it (`POST /api/aid/:id/cancel`, reason required, no undo); others get 404. That works for 24 hours after recording. Later it takes a request (`POST /api/indigent-requests/aid`) that joins the same review queue, and approving it makes the change. Requests about private aid are shown only to reviewers who also hold `reports.view_all`. Changing the category or date runs the duplicate check again. Cancelled aid stays in the history but counts in no warning and no total, and its reason is shown only to that charity and admins.
 
 ## Managed lists
 

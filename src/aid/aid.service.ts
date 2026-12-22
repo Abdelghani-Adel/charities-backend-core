@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, isCharityRole } from '../auth/actor.js';
 import { visibleAid } from '../auth/policies.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { Aid, Prisma } from '../generated/prisma/client.js';
 import type { UnitType } from '../generated/prisma/enums.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -30,6 +30,13 @@ const ROW = {
   cancelReason: true,
   category: { select: NAMED },
   charity: { select: NAMED },
+  createdAt: true,
+  requests: {
+    where: { status: { in: ['pending', 'changes_requested'] } },
+    orderBy: { submittedAt: 'desc' },
+    take: 1,
+    select: { id: true, status: true },
+  },
 } satisfies Prisma.AidSelect;
 type Row = Prisma.AidGetPayload<{ select: typeof ROW }>;
 
@@ -39,8 +46,12 @@ const LATEST = [
   { id: 'asc' },
 ] satisfies Prisma.AidOrderByWithRelationInput[];
 
-const toItem = <T extends Row>(row: T) => ({
+const toItem = <T extends Row>({ createdAt, requests, ...row }: T) => ({
   ...row,
+  /** Its charity now needs a request to change it */
+  locked: isLocked({ createdAt }),
+  /** The latest request to change it that is still open */
+  request: requests[0] ?? null,
   aidDate: toDay(row.aidDate),
   amount: row.amount?.toNumber() ?? null,
   quantity: row.quantity?.toNumber() ?? null,
@@ -50,6 +61,51 @@ const toDay = (date: Date) => date.toISOString().slice(0, 10);
 const fromDay = (day: string) => new Date(`${day}T00:00:00Z`);
 const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * 86_400_000);
+
+/** How long a charity may correct or cancel its aid without asking (FR-D6) */
+const UNLOCKED_MS = 24 * 60 * 60 * 1000;
+const isLocked = ({ createdAt }: { createdAt: Date }) =>
+  Date.now() - createdAt.getTime() >= UNLOCKED_MS;
+const assertUnlocked = (row: { createdAt: Date }) => {
+  if (isLocked(row))
+    throw AppError.conflict('Needs a request now', { field: 'aidLocked' });
+};
+
+/** What a correction can change, as the audit log and requests store it */
+const valuesOf = (
+  row: Pick<
+    Aid,
+    | 'categoryId'
+    | 'aidDate'
+    | 'amount'
+    | 'quantity'
+    | 'description'
+    | 'notes'
+    | 'visibility'
+    | 'duplicateOverrideReason'
+  >,
+) => ({
+  categoryId: row.categoryId,
+  aidDate: toDay(row.aidDate),
+  amount: row.amount?.toNumber() ?? null,
+  quantity: row.quantity?.toNumber() ?? null,
+  description: row.description,
+  notes: row.notes,
+  visibility: row.visibility,
+  duplicateOverrideReason: row.duplicateOverrideReason,
+});
+type AidValues = ReturnType<typeof valuesOf>;
+
+/** The changed fields only */
+export interface AidChange {
+  before: Partial<AidValues>;
+  after: Partial<AidValues>;
+}
+
+const pick = (values: AidValues, changed: object) =>
+  Object.fromEntries(
+    Object.entries(values).filter(([key]) => key in changed),
+  ) as Partial<AidValues>;
 
 @Injectable()
 export class AidService {
@@ -117,119 +173,233 @@ export class AidService {
     });
   }
 
-  /**
-   * Corrects one of the charity's own records (FR-D6). A new category or date
-   * is checked for similar aid again, and the reason then answers that check;
-   * otherwise the reason given when it was recorded stays.
-   */
+  /** Corrects one of the charity's own records, within a day of recording it (FR-D6). */
   async correct(actor: Actor, id: string, input: CorrectAid) {
-    const { value, reason, aidDate: day, ...details } = input;
     await this.prisma.$transaction(async (tx) => {
       const current = await this.ownActive(actor, id, tx);
-      const aidDate = fromDay(day);
-      const moved =
-        details.categoryId !== current.categoryId ||
-        day !== toDay(current.aidDate);
-      // The category on record stays allowed after it is switched off
-      const category =
-        details.categoryId === current.categoryId
-          ? current.category
-          : await this.offeredCategory(details.categoryId, tx);
+      assertUnlocked(current);
+      await this.apply(id, await this.planned(actor, current, input, tx), tx);
+    });
+  }
 
-      let { duplicateOverrideReason } = current;
-      if (moved) {
-        const days = category.duplicateWindowDays;
-        const similar = await this.similar(
-          actor,
-          {
-            ids: [current.indigentId],
-            categoryId: category.id,
-            aidDate,
-            days,
-            except: id,
-          },
-          tx,
-        );
-        if (similar.size && !reason) throw duplicateAid(days, similar);
-        duplicateOverrideReason = similar.size ? (reason ?? null) : null;
-      }
+  /** The same for cancelling. */
+  async cancel(actor: Actor, id: string, reason: string) {
+    await this.prisma.$transaction(async (tx) => {
+      assertUnlocked(await this.ownActive(actor, id, tx));
+      await this.markCancelled(actor, id, reason, tx);
+    });
+  }
 
-      const was = {
-        categoryId: current.categoryId,
-        aidDate: toDay(current.aidDate),
-        amount: current.amount?.toNumber() ?? null,
-        quantity: current.quantity?.toNumber() ?? null,
-        description: current.description,
-        notes: current.notes,
-        visibility: current.visibility,
-        duplicateOverrideReason: current.duplicateOverrideReason,
-      };
-      const next = {
-        ...details,
-        description: details.description ?? null,
-        notes: details.notes ?? null,
-        aidDate: day,
-        ...measured(category, value),
-        duplicateOverrideReason,
-      };
-      const changed = (Object.keys(was) as (keyof typeof was)[]).filter(
-        (key) => was[key] !== next[key],
-      );
-      if (!changed.length) return;
-      await tx.aid.update({ where: { id }, data: { ...next, aidDate } });
-      const pick = (values: typeof was) =>
-        Object.fromEntries(changed.map((key) => [key, values[key]]));
-      await this.audit.record(
+  /**
+   * What to store for a request to change older aid: who received it, and for a
+   * correction the changed fields, checked as if the charity saved them now.
+   */
+  async forRequest(
+    actor: Actor,
+    id: string,
+    input: CorrectAid | null,
+    tx: Tx,
+  ): Promise<AidChange & { indigentId: string }> {
+    const current = await this.ownActive(actor, id, tx);
+    if (!isLocked(current))
+      throw AppError.conflict('Can still be changed directly', {
+        field: 'aidUnlocked',
+      });
+    const change = input
+      ? await this.planned(actor, current, input, tx)
+      : { before: {}, after: {} };
+    return { ...change, indigentId: current.indigentId };
+  }
+
+  /** Carries out an approved request and returns the values it replaced. */
+  async applyRequest(
+    actor: Actor,
+    id: string,
+    request: { cancel: boolean; after: Partial<AidValues>; reason: string },
+    tx: Tx,
+  ) {
+    const current = await this.activeRow({ id }, tx);
+    const { after, reason } = request;
+    if (request.cancel) {
+      await this.markCancelled(actor, id, reason, tx);
+      return {};
+    }
+    const before = pick(valuesOf(current), after);
+    await this.apply(id, { before, after }, tx);
+    return before;
+  }
+
+  /**
+   * A request about aid as its reader sees it: the record, both sides of a
+   * correction, and for whoever decides, similar aid near the new category and
+   * date. While it is open, "before" is what the record says now.
+   */
+  async describeRequest(
+    actor: Actor,
+    id: string,
+    { before, after }: AidChange,
+    open: boolean,
+  ) {
+    const row = await this.prisma.aid.findFirstOrThrow({
+      where: { id, AND: visibleAid(actor) },
+      select: { ...ROW, indigentId: true, categoryId: true },
+    });
+    const { indigentId, categoryId, ...shown } = row;
+    const was = open ? pick(valuesOf(row), after) : before;
+    const categories = await this.prisma.aidCategory.findMany({
+      where: {
+        id: {
+          in: [was.categoryId, after.categoryId, categoryId].filter(
+            (one) => one !== undefined,
+          ),
+        },
+      },
+    });
+    const byId = new Map(categories.map((one) => [one.id, one]));
+    const named = (side: Partial<AidValues>) => {
+      const category = side.categoryId && byId.get(side.categoryId);
+      if (!category) return side;
+      const { nameAr, nameEn } = category;
+      return { ...side, category: { id: category.id, nameAr, nameEn } };
+    };
+
+    const moved = 'categoryId' in after || 'aidDate' in after;
+    const target = after.categoryId ?? categoryId;
+    const similar =
+      open && moved && !isCharityRole(actor.role)
+        ? await this.similar(
+            actor,
+            {
+              ids: [indigentId],
+              categoryId: target,
+              aidDate: after.aidDate ? fromDay(after.aidDate) : row.aidDate,
+              days: byId.get(target)!.duplicateWindowDays,
+              except: id,
+            },
+            this.prisma,
+          )
+        : undefined;
+    return {
+      aid: this.forReader(actor, shown),
+      before: named(was),
+      after: named(after),
+      similar: similar?.get(indigentId) ?? [],
+    };
+  }
+
+  /**
+   * The fields a correction changes. A new category or date is checked for
+   * similar aid again, and the reason then answers that check; otherwise the
+   * reason given when it was recorded stays.
+   */
+  private async planned(
+    actor: Actor,
+    current: Prisma.AidGetPayload<{ include: { category: true } }>,
+    input: CorrectAid,
+    tx: Tx,
+  ): Promise<AidChange> {
+    const { value, reason, aidDate: day, ...details } = input;
+    const moved =
+      details.categoryId !== current.categoryId ||
+      day !== toDay(current.aidDate);
+    // The category on record stays allowed after it is switched off
+    const category =
+      details.categoryId === current.categoryId
+        ? current.category
+        : await this.offeredCategory(details.categoryId, tx);
+
+    let { duplicateOverrideReason } = current;
+    if (moved) {
+      const days = category.duplicateWindowDays;
+      const similar = await this.similar(
+        actor,
         {
-          action: 'aid.corrected',
-          entityType: 'aid',
-          entityId: id,
-          before: pick(was),
-          after: pick(next),
+          ids: [current.indigentId],
+          categoryId: category.id,
+          aidDate: fromDay(day),
+          days,
+          except: current.id,
         },
         tx,
       );
+      if (similar.size && !reason) throw duplicateAid(days, similar);
+      duplicateOverrideReason = similar.size ? (reason ?? null) : null;
+    }
+
+    const was = valuesOf(current);
+    const next: AidValues = {
+      ...details,
+      description: details.description ?? null,
+      notes: details.notes ?? null,
+      aidDate: day,
+      ...measured(category, value),
+      duplicateOverrideReason,
+    };
+    const changed = Object.fromEntries(
+      Object.entries(next).filter(
+        ([key, now]) => was[key as keyof AidValues] !== now,
+      ),
+    ) as Partial<AidValues>;
+    return { before: pick(was, changed), after: changed };
+  }
+
+  private async apply(id: string, { before, after }: AidChange, tx: Tx) {
+    if (!Object.keys(after).length) return;
+    const { aidDate, ...columns } = after;
+    await tx.aid.update({
+      where: { id },
+      data: { ...columns, aidDate: aidDate && fromDay(aidDate) },
     });
+    await this.audit.record(
+      {
+        action: 'aid.corrected',
+        entityType: 'aid',
+        entityId: id,
+        before,
+        after,
+      },
+      tx,
+    );
   }
 
   /** Cancelled aid stays in the lists, marked, but no longer counts or warns (BR-6). */
-  async cancel(actor: Actor, id: string, reason: string) {
-    await this.prisma.$transaction(async (tx) => {
-      await this.ownActive(actor, id, tx);
-      await tx.aid.update({
-        where: { id },
-        data: {
-          status: 'cancelled',
-          cancelReason: reason,
-          cancelledById: actor.id,
-          cancelledAt: new Date(),
-        },
-      });
-      await this.audit.record(
-        {
-          action: 'aid.cancelled',
-          entityType: 'aid',
-          entityId: id,
-          before: { status: 'active' },
-          after: { status: 'cancelled', cancelReason: reason },
-        },
-        tx,
-      );
+  private async markCancelled(
+    actor: Actor,
+    id: string,
+    reason: string,
+    tx: Tx,
+  ) {
+    await tx.aid.update({
+      where: { id },
+      data: {
+        status: 'cancelled',
+        cancelReason: reason,
+        cancelledById: actor.id,
+        cancelledAt: new Date(),
+      },
     });
+    await this.audit.record(
+      {
+        action: 'aid.cancelled',
+        entityType: 'aid',
+        entityId: id,
+        before: { status: 'active' },
+        after: { status: 'cancelled', cancelReason: reason },
+      },
+      tx,
+    );
   }
 
-  /**
-   * A record the actor's charity may still change, locked until the transaction
-   * ends. Another charity's is "not found", so ids tell nothing about private aid.
-   */
-  private async ownActive(actor: Actor, id: string, tx: Tx) {
-    const { charityId } = actor;
+  /** The charity's own record. Another charity's is "not found", so ids tell nothing about private aid. */
+  private ownActive({ charityId }: Actor, id: string, tx: Tx) {
     if (!charityId) throw AppError.forbidden();
-    await tx.$queryRaw`SELECT id FROM aid WHERE id = ${id}::uuid FOR UPDATE`;
-    const row = await tx.aid.findFirst({
-      where: { id, charityId },
-      include: { category: true },
-    });
+    return this.activeRow({ id, charityId }, tx);
+  }
+
+  /** A record that is not cancelled, locked until the transaction ends. */
+  private async activeRow(where: { id: string; charityId?: string }, tx: Tx) {
+    await tx.$queryRaw`SELECT id FROM aid WHERE id = ${where.id}::uuid FOR UPDATE`;
+    const row = await tx.aid.findFirst({ where, include: { category: true } });
     if (!row) throw AppError.notFound('Aid');
     if (row.status !== 'active')
       throw AppError.conflict('Aid is cancelled', { field: 'aid' });
@@ -357,13 +527,18 @@ export class AidService {
     };
   }
 
-  /** The reasons for giving again and for cancelling are for the charity that wrote them and the platform. */
+  /** Requests, and the reasons for giving again and for cancelling, are for the charity that wrote them and the platform. */
   private forReader(actor: Actor, row: Row) {
     const item = toItem(row);
     const own = row.charity.id === actor.charityId;
     return own || !isCharityRole(actor.role)
       ? item
-      : { ...item, duplicateOverrideReason: null, cancelReason: null };
+      : {
+          ...item,
+          duplicateOverrideReason: null,
+          cancelReason: null,
+          request: null,
+        };
   }
 }
 
