@@ -196,7 +196,7 @@ describe('Indigent registry (e2e)', () => {
     );
   });
 
-  it('finds people by any spelling, for the platform side only', async () => {
+  it('finds people by any spelling and filter, for charities too', async () => {
     const tag = randomUUID().slice(0, 8);
     const body = person({ fullName: `أسماء ${tag} مصطفى` });
     await post('/indigents', reviewer, body).expect(201);
@@ -226,7 +226,8 @@ describe('Indigent registry (e2e)', () => {
     const elsewhere = { ...filtered, districtId: other.id };
     const empty = await post('/indigents/search', reviewer, elsewhere);
     expect(empty.body.total).toBe(0);
-    await post('/indigents/search', owner, { q: tag }).expect(403);
+    const shared = await post('/indigents/search', owner, filtered).expect(200);
+    expect(shared.body).toEqual(both.body);
   });
 
   it('refuses bad data and people without the right role', async () => {

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
-import { assertPlatformRole } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import { searchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -114,12 +113,8 @@ export class IndigentsService {
     return { result: 'none' as const };
   }
 
-  /** The registry list. Charities look people up by National ID only, so they cannot browse it by name. */
-  async search(
-    actor: Actor,
-    { q, status, districtId, typeId, page }: IndigentSearch,
-  ) {
-    assertPlatformRole(actor);
+  /** The registry list, shared by the platform and every charity. */
+  async search({ q, status, districtId, typeId, page }: IndigentSearch) {
     const digits = normalizePhone(q);
     const where: Prisma.IndigentWhereInput = {
       status,

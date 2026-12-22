@@ -15,11 +15,6 @@ export function charityScope(
   return { [field]: actor.charityId };
 }
 
-/** For what only the platform side may see, such as the whole registry by name. */
-export function assertPlatformRole(actor: Actor) {
-  if (isCharityRole(actor.role)) throw AppError.forbidden();
-}
-
 export interface UserTarget {
   id: string;
   role: Role;
