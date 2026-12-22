@@ -25,7 +25,7 @@ const matrix: Array<
   ],
   [
     'users.reset_password',
-    { super: true, admin: 'grant', owner: false, employee: false },
+    { super: true, admin: 'grant', owner: true, employee: false },
   ],
   [
     'charity.profile.manage',

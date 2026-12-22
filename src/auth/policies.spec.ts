@@ -91,6 +91,12 @@ describe('canActOnUser', () => {
     );
     expect(
       canActOnUser(ownerA, target('charity_employee', 'A'), 'reset_password'),
+    ).toBe(true);
+    expect(
+      canActOnUser(ownerA, target('charity_employee', 'B'), 'reset_password'),
+    ).toBe(false);
+    expect(
+      canActOnUser(ownerA, target('charity_owner', 'A'), 'reset_password'),
     ).toBe(false);
     expect(
       canActOnUser(ownerA, target('charity_employee', 'B'), 'deactivate'),

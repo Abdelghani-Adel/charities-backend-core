@@ -29,7 +29,8 @@ export type UserAction = 'edit' | 'reset_password' | 'deactivate' | 'activate';
  * - only the super admin manages admins;
  * - admins reset charity users' passwords with users.reset_password, and edit or
  *   (de)activate them with charities.manage;
- * - an owner edits and (de)activates employees of their own charity, nothing else;
+ * - an owner edits, (de)activates and resets passwords of employees of their own
+ *   charity, nothing else;
  * - nobody deactivates themselves.
  */
 export function canActOnUser(
@@ -58,7 +59,6 @@ export function canActOnUser(
   }
   if (actor.role === 'charity_owner') {
     return (
-      action !== 'reset_password' &&
       target.role === 'charity_employee' &&
       target.charityId !== null &&
       target.charityId === actor.charityId

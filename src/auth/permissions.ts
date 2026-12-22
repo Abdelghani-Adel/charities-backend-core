@@ -35,6 +35,8 @@ const CHARITY_OWNER: Permission[] = [
   'indigents.search',
   'charity.profile.manage',
   'charity.employees.manage',
+  // Employees of their own charity only: canActOnUser
+  'users.reset_password',
 ];
 const CHARITY_EMPLOYEE: Permission[] = ['indigents.search'];
 const ADMIN_BASE: Permission[] = ['indigents.search'];

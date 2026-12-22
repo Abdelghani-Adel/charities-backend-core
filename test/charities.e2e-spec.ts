@@ -205,12 +205,12 @@ describe('Charities and their users (e2e)', () => {
     const ownerCookie = await login(t, mine.owner.username);
     await get('/charities', ownerCookie).expect(403);
     await post('/charities', newCharity(), ownerCookie).expect(403);
+    // Another charity's user looks like it does not exist
     await post(
       `/users/${other.owner.id}/reset-password`,
       { newPassword: 'another-pass-2' },
       ownerCookie,
-    ).expect(403);
-    // Another charity's user looks like it does not exist
+    ).expect(404);
     await post(`/users/${other.owner.id}/deactivate`, {}, ownerCookie).expect(
       404,
     );

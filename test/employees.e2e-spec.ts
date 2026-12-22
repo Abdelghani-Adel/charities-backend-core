@@ -90,6 +90,41 @@ describe('Charity employees (e2e)', () => {
     ]);
   });
 
+  it('lets an owner reset passwords of their own employees only', async () => {
+    const mine = await ownerOfNewCharity();
+    const other = await createCharity(t.prisma);
+    const reset = (id: string) =>
+      send('post', `/users/${id}/reset-password`, mine.cookie, {
+        newPassword: 'another-pass-2',
+      });
+    const employee = await createUser(t.prisma, {
+      role: 'charity_employee',
+      charityId: mine.charity.id,
+    });
+    const theirs = await createUser(t.prisma, {
+      role: 'charity_employee',
+      charityId: other.id,
+    });
+    const coOwner = await createUser(t.prisma, {
+      role: 'charity_owner',
+      charityId: mine.charity.id,
+    });
+    const old = await login(t, employee.username);
+
+    await reset(employee.id).expect(204);
+    await send('get', '/auth/me', old).expect(401);
+    const fresh = await login(t, employee.username, 'another-pass-2');
+    const me = await send('get', '/auth/me', fresh).expect(200);
+    expect(me.body.mustChangePassword).toBe(true);
+
+    await reset(theirs.id).expect(404);
+    await reset(coOwner.id).expect(403);
+    await reset(mine.owner.id).expect(403);
+    await send('post', `/users/${employee.id}/reset-password`, fresh, {
+      newPassword: 'another-pass-3',
+    }).expect(403);
+  });
+
   it('ignores a role or charity sent by the client', async () => {
     const mine = await ownerOfNewCharity();
     const other = await createCharity(t.prisma);
