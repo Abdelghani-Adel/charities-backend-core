@@ -84,10 +84,11 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 
 ## Charity's report and dashboards
 
-`src/reports/figures.service.ts` does the counting, and cancelled aid never counts.
+`src/reports/reports.service.ts` counts for the reports and `figures.service.ts` for the dashboards; cancelled aid never counts.
 
-- `GET /api/reports/charity`: what the user's own charity gave, by period, category and month.
-- `GET /api/reports/platform`: what all charities gave, also by charity and by the area people live in. Needs `reports.view_all`, since it includes private aid.
+- `GET /api/reports/charity`: what the user's own charity gave: the main figures, the same for the period in `compareFrom` and `compareTo`, categories, and at least twelve whole months for the chart. `/people` lists who it helped and `/records` the aid behind the totals.
+- `GET /api/reports/platform`: the same for all charities. `/charities` and `/areas` split it (areas with the people on the list, helped or not), and `/duplicates` lists people who received the same kind of aid from several charities within the days its category warns about. All need `reports.view_all`, since they include private aid.
+- The paged ones take `sort` (`money`, or `-money` for the highest first), and `whole=true` for up to 2,000 rows at once, to print.
 - `GET /api/dashboard/charity`: the charity's figures, its latest aid and how many of its requests are open.
 - `GET /api/dashboard/platform`: for admins. Aid is counted through `visibleAid(actor)`, and what waits for a decision is `null` without the permission to decide it.
 

@@ -1,23 +1,28 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
-import { z } from 'zod';
 import { AbuseService } from '../abuse/abuse.service.js';
 import { AidService } from '../aid/aid.service.js';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
-import { periodFields } from '../common/period.js';
 import { FundraisingService } from '../fundraising/fundraising.service.js';
 import { FiguresService } from './figures.service.js';
-
-const reportSchema = z.object({
-  ...periodFields,
-  categoryId: z.uuid().optional(),
-});
-
-const platformReportSchema = reportSchema.extend({
-  charityId: z.uuid().optional(),
-  districtId: z.uuid().optional(),
-});
+import {
+  type CharitySummaryQuery,
+  charitySummarySchema,
+  type DuplicatesQuery,
+  duplicatesSchema,
+  type PeopleQuery,
+  peopleSchema,
+  type PlatformQuery,
+  platformSchema,
+  type PlatformSummaryQuery,
+  platformSummarySchema,
+  type RecordsQuery,
+  recordsSchema,
+  type ReportQuery,
+  reportSchema,
+} from './reports.schemas.js';
+import { ReportsService } from './reports.service.js';
 
 @Controller()
 export class ReportsController {
@@ -26,6 +31,7 @@ export class ReportsController {
     private readonly abuse: AbuseService,
     private readonly fundraising: FundraisingService,
     private readonly figures: FiguresService,
+    private readonly reports: ReportsService,
   ) {}
 
   /**
@@ -37,7 +43,7 @@ export class ReportsController {
   async history(
     @CurrentActor() actor: Actor,
     @Param('id', { schema: idParam }) id: string,
-    @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
+    @Query({ schema: reportSchema }) query: ReportQuery,
   ) {
     const [aid, reports, cases] = await Promise.all([
       this.aid.received(actor, id, query),
@@ -47,31 +53,75 @@ export class ReportsController {
     return { aid, reports, cases };
   }
 
-  /** aid.record is held by charity users only, so these two are about their own charity. */
+  /** aid.record is held by charity users only, so these are about their own charity. */
   @RequirePermission('aid.record')
   @Get('reports/charity')
   charity(
     @CurrentActor() actor: Actor,
-    @Query({ schema: reportSchema }) query: z.infer<typeof reportSchema>,
+    @Query({ schema: charitySummarySchema }) query: CharitySummaryQuery,
   ) {
-    return this.figures.charityReport(actor, query);
+    return this.reports.charitySummary(actor, query);
+  }
+
+  @RequirePermission('aid.record')
+  @Get('reports/charity/people')
+  charityPeople(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: peopleSchema }) query: PeopleQuery,
+  ) {
+    return this.reports.charityPeople(actor, query);
+  }
+
+  @RequirePermission('aid.record')
+  @Get('reports/charity/records')
+  charityRecords(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: recordsSchema }) query: RecordsQuery,
+  ) {
+    return this.reports.charityRecords(actor, query);
   }
 
   @RequirePermission('reports.view_all')
   @Get('reports/platform')
   platform(
     @CurrentActor() actor: Actor,
-    @Query({ schema: platformReportSchema })
-    query: z.infer<typeof platformReportSchema>,
+    @Query({ schema: platformSummarySchema }) query: PlatformSummaryQuery,
   ) {
-    return this.figures.platformReport(actor, query);
+    return this.reports.platformSummary(actor, query);
+  }
+
+  @RequirePermission('reports.view_all')
+  @Get('reports/platform/charities')
+  byCharity(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: platformSchema }) query: PlatformQuery,
+  ) {
+    return this.reports.byCharity(actor, query);
+  }
+
+  @RequirePermission('reports.view_all')
+  @Get('reports/platform/areas')
+  byArea(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: platformSchema }) query: PlatformQuery,
+  ) {
+    return this.reports.byArea(actor, query);
+  }
+
+  @RequirePermission('reports.view_all')
+  @Get('reports/platform/duplicates')
+  duplicates(
+    @CurrentActor() actor: Actor,
+    @Query({ schema: duplicatesSchema }) query: DuplicatesQuery,
+  ) {
+    return this.reports.duplicates(actor, query);
   }
 
   /** Not paged: it fills a dropdown. */
   @RequirePermission('reports.view_all')
-  @Get('reports/platform/charities')
+  @Get('reports/platform/charity-names')
   charityNames() {
-    return this.figures.charityNames();
+    return this.reports.charityNames();
   }
 
   @RequirePermission('aid.record')
