@@ -21,7 +21,7 @@ import { TEMPLATES } from './template.js';
 /** Kept in memory only: the file itself is never stored. */
 const SpreadsheetUpload = () =>
   UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+    FileInterceptor('file', { limits: { fileSize: 4 * 1024 * 1024 } }),
   );
 
 /** The part of multer's file object used here */

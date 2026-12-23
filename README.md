@@ -7,7 +7,7 @@ API for the Hurghada charities platform.
 - NestJS (TypeScript)
 - PostgreSQL with Prisma ORM
 
-The web front end lives in [web-app](https://github.com/Hurghada-Charities/web-app).
+The web front end lives in [web-app](https://github.com/Abdelghani-Adel/charities-web-app).
 
 ## Local development
 
@@ -27,6 +27,10 @@ pnpm start:dev            # http://localhost:3000
 Other scripts: `pnpm test` (unit), `pnpm test:e2e` (against `TEST_DATABASE_URL`, migrated automatically, never wiped), `pnpm lint`, `pnpm build`, `pnpm db:studio`.
 
 The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_ADMIN_PASSWORD` from `.env` and must change the password at first login.
+
+## Deployment
+
+Pushing to `main` deploys to the Vercel project `charities-backend-core` (`vercel.json`), in Frankfurt next to its Neon database. The production build applies new migrations first (`scripts/vercel-migrate.mjs`). Set `WEB_APP_ORIGIN` there to the public address of the web app, or every change is refused with `BAD_ORIGIN`. Vercel refuses request bodies over 4.5 MB, so imports stop at 4 MB.
 
 ## How access works
 
