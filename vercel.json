@@ -5,7 +5,7 @@
   "outputDirectory": "public",
   "regions": ["fra1"],
   "functions": {
-    "api/index.js": { "includeFiles": "dist/indigents/import/templates/**" }
+    "api/index.js": { "includeFiles": "dist/vercel/templates/**" }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
 }
