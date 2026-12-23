@@ -30,7 +30,7 @@ The seeded super admin signs in with `SEED_SUPER_ADMIN_USERNAME` / `SEED_SUPER_A
 
 ## Deployment
 
-Pushing to `main` deploys to the Vercel project `charities-backend-core` (`vercel.json`), in Frankfurt next to its Neon database. The production build applies new migrations first (`scripts/vercel-migrate.mjs`). Set `WEB_APP_ORIGIN` there to the public address of the web app, or every change is refused with `BAD_ORIGIN`. Vercel refuses request bodies over 4.5 MB, so imports stop at 4 MB.
+Pushing to `main` deploys to the Vercel project `charities-backend-core` (`vercel.json`), in Frankfurt next to its Neon database. `api/index.js` serves the output of `nest build` through `src/serverless.ts`. The production build applies new migrations first (`scripts/vercel-migrate.mjs`). Set `WEB_APP_ORIGIN` there to the public address of the web app, or every change is refused with `BAD_ORIGIN`. Vercel refuses request bodies over 4.5 MB, so imports stop at 4 MB.
 
 ## How access works
 

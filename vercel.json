@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nestjs",
+  "framework": null,
   "buildCommand": "pnpm vercel-build",
-  "regions": ["fra1"]
+  "outputDirectory": "public",
+  "regions": ["fra1"],
+  "functions": {
+    "api/index.js": { "includeFiles": "dist/indigents/import/templates/**" }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
 }
