@@ -562,4 +562,25 @@ describe('Indigent registry (e2e)', () => {
       expect(big.body.code).toBe('FILE_TOO_LARGE');
     });
   });
+
+  it('finds a name with عبد whether it is written as one word or two', async () => {
+    const tag = `اختبار${randomInt(1e9)}`;
+    for (const name of ['عبد الله', 'عبدالله'])
+      await post(
+        '/indigents',
+        superAdmin,
+        person({ fullName: `${tag} ${name} سيد` }),
+      ).expect(201);
+    const names = async (q: string) =>
+      (
+        await post('/indigents/search', owner, { q }).expect(200)
+      ).body.items.map((p: { fullName: string }) => p.fullName);
+    for (const q of [`${tag} عبد الله`, `${tag} عبدالله س`, `${tag} عبد`])
+      expect(await names(q)).toHaveLength(2);
+    // Shown as it was written
+    expect((await names(`${tag} عبد الله`)).sort()).toEqual(
+      [`${tag} عبد الله سيد`, `${tag} عبدالله سيد`].sort(),
+    );
+    expect(await names(`${tag} عبد الرحمن`)).toHaveLength(0);
+  });
 });

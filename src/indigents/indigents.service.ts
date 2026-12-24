@@ -3,7 +3,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { AppError } from '../common/errors/app-error.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
-import { searchKey } from '../common/fields.js';
+import { nameSearchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ListsService } from '../lists/lists.service.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -91,7 +91,7 @@ export function matchesText(q: string): Prisma.IndigentWhereInput {
   const digits = normalizePhone(q);
   return {
     OR: [
-      { searchName: { contains: searchKey(q) } },
+      { searchName: { contains: nameSearchKey(q) } },
       ...(/^\d+$/.test(digits)
         ? [{ nationalId: { startsWith: digits } }, { phones: { has: digits } }]
         : []),
