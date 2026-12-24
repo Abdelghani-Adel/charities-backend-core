@@ -109,11 +109,19 @@ export function matchesText(q: string): Prisma.IndigentWhereInput {
 /** The registry list's filters as a query. */
 export function searchFilter(
   actor: Actor,
-  { q, status, districtId, typeId, served }: Omit<IndigentSearch, 'page'>,
+  {
+    q,
+    status,
+    flagged,
+    districtId,
+    typeId,
+    served,
+  }: Omit<IndigentSearch, 'page'>,
 ): Prisma.IndigentWhereInput {
   if (served && !actor.charityId) throw AppError.forbidden();
   return {
     status,
+    isFlagged: flagged,
     districtId,
     types: typeId ? { some: { typeId } } : undefined,
     aid: served

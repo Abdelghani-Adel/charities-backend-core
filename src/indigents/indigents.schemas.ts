@@ -173,6 +173,8 @@ export const searchSchema = z.object({
   /** Part of a name, the start of a National ID, or a phone */
   q: z.string().trim().max(200).default(''),
   status: z.enum(IndigentStatus).optional(),
+  /** Only people with a confirmed abuse report */
+  flagged: z.literal(true).optional(),
   districtId: z.uuid().optional(),
   typeId: z.uuid().optional(),
   /** Only people the caller's own charity has given aid to */

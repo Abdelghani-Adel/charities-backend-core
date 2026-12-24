@@ -131,6 +131,27 @@ describe('Indigent registry (e2e)', () => {
     ]);
   });
 
+  it('lists only people with a confirmed report when asked', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const [one, two] = [1, 2].map((n) => person({ fullName: `${tag} ${n}` }));
+    await post('/indigents', reviewer, one).expect(201);
+    await post('/indigents', reviewer, two).expect(201);
+    await t.prisma.indigent.update({
+      where: { nationalId: one.nationalId },
+      data: { isFlagged: true },
+    });
+    const found = async (body: object) =>
+      (
+        await post('/indigents/search', reviewer, { q: tag, ...body }).expect(
+          200,
+        )
+      ).body;
+    expect((await found({})).total).toBe(2);
+    expect((await found({ flagged: true })).items).toMatchObject([
+      { nationalId: one.nationalId, isFlagged: true },
+    ]);
+  });
+
   it('sends a request back for changes, and rejects with a reason', async () => {
     const body = person();
     const id = await submit(body);
