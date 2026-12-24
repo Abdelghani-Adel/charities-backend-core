@@ -419,6 +419,7 @@ describe('Aid (e2e)', () => {
 
     // Returned, completed, approved
     await decide(request, 'request-changes', reviewer, 'كم؟').expect(204);
+    await conflict(ask(owner, change), 'aidRequest');
     const again = { ...change, changes: correction({ value: 6 }) };
     await put(`/indigent-requests/${request}/aid`, owner, again).expect(204);
     await decide(request, 'approve', owner).expect(403);
