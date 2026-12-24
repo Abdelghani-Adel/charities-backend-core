@@ -548,4 +548,24 @@ describe('Aid (e2e)', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.details).toEqual({ field: 'aidCategory' });
   });
+
+  it('saves only one of several identical records sent at the same moment', async () => {
+    const [first, second] = [await person(), await person()];
+    const answers = await Promise.all(
+      // The same people in either order must not block each other
+      [
+        [first, second],
+        [second, first],
+        [first, second],
+        [second, first],
+      ].map((people, i) => post('/aid', i % 2 ? owner : other, aid(people))),
+    );
+    expect(answers.map((res) => res.status).sort()).toEqual([
+      201, 409, 409, 409,
+    ]);
+    const saved = await t.prisma.aid.count({
+      where: { indigentId: { in: [first, second] } },
+    });
+    expect(saved).toBe(2);
+  });
 });
