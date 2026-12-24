@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { AppError } from '../common/errors/app-error.js';
+import { searchWords } from '../common/search-words.js';
 import { PAGE_SIZE, paging } from '../common/paging.js';
 import { searchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -85,7 +86,7 @@ const toItem = <T extends { birthDate: Date; types: { type: unknown }[] }>(
   types: row.types.map((link) => link.type as T['types'][number]['type']),
 });
 
-/** Finds people by part of a name, the start of a National ID, or a phone. */
+/** Finds people by words of a name in any order, the start of a National ID, or a phone. */
 export function matchesText(q: string): Prisma.IndigentWhereInput {
   if (!q) return {};
   const digits = normalizePhone(q);
@@ -95,6 +96,10 @@ export function matchesText(q: string): Prisma.IndigentWhereInput {
       ...(/^\d+$/.test(digits)
         ? [{ nationalId: { startsWith: digits } }, { phones: { has: digits } }]
         : []),
+      // People are often known by two of their names only
+      {
+        AND: searchWords(q).map((word) => ({ searchName: { contains: word } })),
+      },
     ],
   };
 }
