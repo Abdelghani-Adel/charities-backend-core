@@ -261,6 +261,35 @@ describe('Distribution days (e2e)', () => {
     expect((await add().expect(200)).body).toEqual({ added: 0, already: 2 });
   });
 
+  it('tells its own charity who is already on it', async () => {
+    const name = `حي ${randomUUID()}`;
+    const { id: districtId } = await t.prisma.district.create({
+      data: { nameAr: name, nameKey: name },
+    });
+    const [on, off] = [
+      await person({ districtId }),
+      await person({ districtId }),
+    ];
+    const id = await prepare([on.id]);
+    const search = async (body: object, cookie = owner) =>
+      t
+        .http()
+        .post('/api/indigents/search')
+        .set('Cookie', cookie)
+        .send({ districtId, ...body });
+    const listed = async (cookie: string) =>
+      Object.fromEntries(
+        (await search({ distributionId: id }, cookie)).body.items.map(
+          (one: { id: string; listed: boolean }) => [one.id, one.listed],
+        ),
+      );
+    expect(await listed(owner)).toEqual({ [on.id]: true, [off.id]: false });
+    // Another charity learns nothing from the id
+    expect(await listed(stranger)).toEqual({ [on.id]: false, [off.id]: false });
+    expect((await search({ distributionId: id }, admin)).status).toBe(403);
+    expect((await search({})).body.items[0]).not.toHaveProperty('listed');
+  });
+
   it('waits for its day', async () => {
     const { id: who } = await person();
     const id = await prepare([who], { date: inDays(3) });

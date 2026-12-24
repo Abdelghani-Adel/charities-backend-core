@@ -173,7 +173,10 @@ export class IndigentsService {
   }
 
   /** The registry list, shared by the platform and every charity. */
-  async search(actor: Actor, { page, ...filters }: IndigentSearch) {
+  async search(
+    actor: Actor,
+    { page, distributionId, ...filters }: IndigentSearch,
+  ) {
     const where = searchFilter(actor, filters);
     const [total, rows] = await Promise.all([
       this.prisma.indigent.count({ where }),
@@ -184,11 +187,39 @@ export class IndigentsService {
         select: ROW,
       }),
     ]);
+    const listed =
+      distributionId &&
+      (await this.listedAt(
+        actor,
+        distributionId,
+        rows.map((row) => row.id),
+      ));
     return {
       total,
       pageSize: PAGE_SIZE,
-      items: rows.map(toItem),
+      items: rows.map((row) => ({
+        ...toItem(row),
+        ...(listed && { listed: listed.has(row.id) }),
+      })),
     };
+  }
+
+  /** Which of these people are on a distribution of the caller's own charity. */
+  private async listedAt(
+    { charityId }: Actor,
+    distributionId: string,
+    ids: string[],
+  ) {
+    if (!charityId) throw AppError.forbidden();
+    const rows = await this.prisma.distributionPerson.findMany({
+      where: {
+        distributionId,
+        distribution: { charityId },
+        indigentId: { in: ids },
+      },
+      select: { indigentId: true },
+    });
+    return new Set(rows.map((row) => row.indigentId));
   }
 
   async get(actor: Actor, id: string) {
