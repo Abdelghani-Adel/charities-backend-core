@@ -1,5 +1,6 @@
 -- The same folding as searchKey in src/common/fields.ts
-CREATE FUNCTION pg_temp.search_key(value TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+-- OR REPLACE: on a new database, an earlier migration leaves it in the same session
+CREATE OR REPLACE FUNCTION pg_temp.search_key(value TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
   SELECT trim(regexp_replace(
     translate(lower(regexp_replace(value, '[\u064B-\u0652\u0640]', '', 'g')),
       'أإآةى٠١٢٣٤٥٦٧٨٩', 'اااهي0123456789'),
