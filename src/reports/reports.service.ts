@@ -14,6 +14,7 @@ import type {
   PlatformQuery,
   PlatformSummaryQuery,
   RecordsQuery,
+  ReportQuery,
 } from './reports.schemas.js';
 
 const NAMED = { id: true, nameAr: true, nameEn: true } as const;
@@ -41,27 +42,36 @@ export class ReportsService {
 
   /** Each person the charity helped. */
   async charityPeople(actor: Actor, query: PeopleQuery) {
-    const groups = await this.prisma.aid.groupBy({
-      by: ['indigentId'],
-      where: { ...ownScope(actor, query), aidDate: dateRange(query) },
-      _count: true,
-      _sum: { amount: true },
-      _max: { aidDate: true },
-    });
-    const rows = groups.map((group) => ({
-      id: group.indigentId,
-      ...totalsOf(group),
-      lastAid: toDay(group._max.aidDate!),
-    }));
-    const { items, ...page } = cut(rows, query);
+    const where = { ...ownScope(actor, query), aidDate: dateRange(query) };
+    const { skip, take } = rowsOf(query);
+    // Ordered and cut by the database: a charity can have helped very many
+    const [total, rows] = await Promise.all([
+      this.prisma.indigent.count({ where: { aid: { some: where } } }),
+      this.prisma.$queryRaw<PersonTotals[]>`
+        SELECT a.indigent_id AS id,
+          count(*)::int AS times,
+          coalesce(sum(a.amount), 0) AS money,
+          max(a.aid_date) AS "lastAid"
+        FROM aid a
+        WHERE a.charity_id = ${where.charityId}::uuid AND ${countedAid(query)}
+        GROUP BY a.indigent_id
+        ORDER BY ${PEOPLE_ORDER[query.sort]}, id
+        LIMIT ${take} OFFSET ${skip}`,
+    ]);
     const people = await this.prisma.indigent.findMany({
-      where: { id: { in: items.map((row) => row.id) } },
+      where: { id: { in: rows.map((row) => row.id) } },
       select: { id: true, fullName: true, district: { select: NAMED } },
     });
     const byId = new Map(people.map((one) => [one.id, one]));
     return {
-      ...page,
-      items: items.map((row) => ({ ...row, ...byId.get(row.id)! })),
+      total,
+      pageSize: PAGE_SIZE,
+      items: rows.map((row) => ({
+        ...row,
+        money: Number(row.money),
+        lastAid: toDay(row.lastAid),
+        ...byId.get(row.id)!,
+      })),
     };
   }
 
@@ -136,18 +146,24 @@ export class ReportsService {
 
   /** People on the list against people helped, by where they live. Sent whole, like the managed list of areas. */
   async byArea(actor: Actor, query: PlatformQuery) {
-    const where = { ...platformScope(actor, query), aidDate: dateRange(query) };
-    const [groups, homes, listed, districts] = await Promise.all([
-      this.prisma.aid.groupBy({
-        by: ['indigentId'],
-        where,
-        _count: true,
-        _sum: { amount: true },
-      }),
-      this.prisma.indigent.findMany({
-        where: { aid: { some: where } },
-        select: { id: true, districtId: true },
-      }),
+    assertMaySeeAll(actor);
+    const { charityId, districtId: area } = query;
+    const [helped, listed, districts] = await Promise.all([
+      this.prisma.$queryRaw<AreaTotals[]>`
+        SELECT p.district_id AS "districtId",
+          count(*)::int AS people,
+          sum(given.times)::int AS times,
+          coalesce(sum(given.money), 0) AS money
+        FROM (
+          SELECT a.indigent_id, count(*) AS times, sum(a.amount) AS money
+          FROM aid a
+          WHERE ${countedAid(query)}
+            ${charityId ? Prisma.sql`AND a.charity_id = ${charityId}::uuid` : Prisma.empty}
+          GROUP BY a.indigent_id
+        ) given
+        JOIN indigents p ON p.id = given.indigent_id
+        ${area ? Prisma.sql`WHERE p.district_id = ${area}::uuid` : Prisma.empty}
+        GROUP BY p.district_id`,
       this.prisma.indigent.groupBy({
         by: ['districtId'],
         where: { districtId: query.districtId },
@@ -155,8 +171,12 @@ export class ReportsService {
       }),
       this.prisma.district.findMany({ select: NAMED }),
     ]);
-    const areaOf = new Map(homes.map((one) => [one.id, one.districtId]));
-    const rows = groupBy(groups, (one) => areaOf.get(one.indigentId) ?? null);
+    const inArea = new Map(
+      helped.map(({ districtId, money, ...row }) => [
+        districtId,
+        { ...row, money: Number(money) },
+      ]),
+    );
     const byId = new Map(districts.map((one) => [one.id, one]));
     return listed
       .map(({ districtId, _count }) => ({
@@ -167,7 +187,7 @@ export class ReportsService {
           nameEn: null,
         }),
         listed: _count,
-        ...addUp(rows.get(districtId) ?? []),
+        ...(inArea.get(districtId) ?? { people: 0, times: 0, money: 0 }),
       }))
       .sort(mostFirst);
   }
@@ -397,6 +417,40 @@ function platformScope(
     charityId,
     indigent: districtId ? { districtId } : undefined,
   } satisfies Scope;
+}
+
+/** The aid of a report, as `a` in a query of its own: not cancelled, by date and category. */
+const countedAid = ({ from, to, categoryId }: ReportQuery) =>
+  Prisma.join(
+    [
+      Prisma.sql`a.status = 'active'`,
+      ...(from ? [Prisma.sql`a.aid_date >= ${from}::date`] : []),
+      ...(to ? [Prisma.sql`a.aid_date <= ${to}::date`] : []),
+      ...(categoryId ? [Prisma.sql`a.category_id = ${categoryId}::uuid`] : []),
+    ],
+    ' AND ',
+  );
+
+interface PersonTotals {
+  id: string;
+  times: number;
+  money: Prisma.Decimal;
+  lastAid: Date;
+}
+const PEOPLE_ORDER: Record<PeopleQuery['sort'], Prisma.Sql> = {
+  times: Prisma.sql`times`,
+  '-times': Prisma.sql`times DESC`,
+  money: Prisma.sql`money`,
+  '-money': Prisma.sql`money DESC`,
+  lastAid: Prisma.sql`"lastAid"`,
+  '-lastAid': Prisma.sql`"lastAid" DESC`,
+};
+
+interface AreaTotals {
+  districtId: string | null;
+  people: number;
+  times: number;
+  money: Prisma.Decimal;
 }
 
 /** These figures count private aid (BR-3). */
