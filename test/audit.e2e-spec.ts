@@ -109,6 +109,23 @@ describe('Audit log (e2e)', () => {
           .expect(200)
       ).body;
 
+    it('leaves out the health and income of old entries', async () => {
+      const actor = await createUser(t.prisma, { role: 'admin' });
+      const removed = { monthlyIncome: 900, healthConditions: 'x' };
+      await t.prisma.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: 'indigent.created',
+          entityType: 'indigent',
+          after: { fullName: 'هدى سالم', ...removed },
+        },
+      });
+      const { items } = await read(await viewer(), `actorId=${actor.id}`);
+      expect(items[0].changes).toEqual([
+        { field: 'fullName', before: null, after: 'هدى سالم' },
+      ]);
+    });
+
     it('shows who did what, with names in place of ids', async () => {
       const charity = await createCharity(t.prisma);
       const actor = await createUser(t.prisma, {

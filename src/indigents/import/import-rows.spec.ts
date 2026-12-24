@@ -30,20 +30,13 @@ const reasonOf = async (run: () => unknown) => {
 describe('reading an imported list', () => {
   it('reads what people type: Arabic digits, word forms, several phones', () => {
     const [row] = checkRows([
-      [
-        ...HEAD,
-        'الحالة الإجتماعية',
-        'الدخل الشهري (ج.م)',
-        'عدد المعالين',
-        'ملاحظات',
-      ],
+      [...HEAD, 'الحالة الإجتماعية', 'عدد المعالين (رقم)', 'ملاحظات'],
       [
         '٢٨٥٠٣١٢٣١٠٠٤٥٧',
         'منى سعيد',
         '1012345678 / +20 111 234 5678',
         'أرملة',
-        '٢,٥٠٠',
-        '3',
+        '٣',
         'x',
       ],
     ]);
@@ -52,7 +45,6 @@ describe('reading an imported list', () => {
       nationalId: ID,
       phones: ['01012345678', '01112345678'],
       maritalStatus: 'widowed',
-      monthlyIncome: 2500,
       dependentsCount: 3,
     });
   });

@@ -41,8 +41,6 @@ const PROFILE = {
   maritalStatus: true,
   dependentsCount: true,
   occupation: true,
-  monthlyIncome: true,
-  healthConditions: true,
   needsDescription: true,
   consentGiven: true,
   createdAt: true,
@@ -61,8 +59,6 @@ const EDITABLE = {
   maritalStatus: true,
   dependentsCount: true,
   occupation: true,
-  monthlyIncome: true,
-  healthConditions: true,
   needsDescription: true,
   status: true,
 } satisfies Prisma.IndigentSelect;
@@ -245,7 +241,6 @@ export class IndigentsService {
     if (!row) throw AppError.notFound('Indigent');
     return {
       ...toItem(row),
-      monthlyIncome: row.monthlyIncome?.toNumber() ?? null,
       openEdits: await this.openEdits(actor, id),
     };
   }
@@ -377,7 +372,6 @@ export class IndigentsService {
     const { types, ...columns } = row;
     const values: Record<string, unknown> = {
       ...columns,
-      monthlyIncome: row.monthlyIncome?.toNumber() ?? null,
       typeIds: types.map((link) => link.typeId),
     };
     return Object.fromEntries(

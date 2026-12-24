@@ -34,8 +34,6 @@ const PEOPLE = [
     maritalStatus: 'widowed',
     dependentsCount: 4,
     occupation: 'لا تعمل',
-    monthlyIncome: 1200,
-    healthConditions: 'ضغط',
     needsDescription: 'مصاريف مدارس وإيجار',
   },
   {
@@ -46,7 +44,6 @@ const PEOPLE = [
     maritalStatus: 'married',
     dependentsCount: 5,
     occupation: 'عامل يومية',
-    monthlyIncome: 2500,
     needsDescription: 'سداد أقساط متأخرة',
   },
   {
@@ -57,7 +54,6 @@ const PEOPLE = [
     maritalStatus: 'divorced',
     dependentsCount: 2,
     occupation: 'خياطة',
-    monthlyIncome: 1800,
   },
   {
     nationalId: id('2580920', 1, 3),
@@ -67,8 +63,6 @@ const PEOPLE = [
     maritalStatus: 'married',
     dependentsCount: 1,
     occupation: 'متقاعد',
-    monthlyIncome: 1500,
-    healthConditions: 'مرض مزمن (سكر)',
     needsDescription: 'علاج شهري',
   },
   {
@@ -78,8 +72,6 @@ const PEOPLE = [
     area: 'الوفاء والأمل',
     maritalStatus: 'widowed',
     dependentsCount: 0,
-    monthlyIncome: 900,
-    healthConditions: 'تحتاج جراحة',
   },
   {
     nationalId: id('3010225', 1, 5),
@@ -89,7 +81,6 @@ const PEOPLE = [
     maritalStatus: 'single',
     dependentsCount: 3,
     occupation: 'عامل توصيل',
-    monthlyIncome: 3000,
     needsDescription: 'يعول إخوته الصغار',
   },
   {
@@ -100,7 +91,6 @@ const PEOPLE = [
     maritalStatus: 'divorced',
     dependentsCount: 3,
     occupation: 'عاملة نظافة',
-    monthlyIncome: 2000,
   },
   {
     nationalId: id('2740630', 1, 7),
@@ -110,7 +100,6 @@ const PEOPLE = [
     maritalStatus: 'married',
     dependentsCount: 6,
     occupation: 'صياد',
-    monthlyIncome: 2200,
   },
   {
     nationalId: id('2951210', 2, 8),
@@ -119,7 +108,6 @@ const PEOPLE = [
     area: 'السلام',
     maritalStatus: 'widowed',
     dependentsCount: 2,
-    monthlyIncome: 1000,
     needsDescription: 'ملابس وأغطية للأطفال',
   },
   {
@@ -129,7 +117,6 @@ const PEOPLE = [
     area: 'حفر الباطن',
     maritalStatus: 'married',
     dependentsCount: 4,
-    healthConditions: 'إعاقة حركية',
     needsDescription: 'كرسي متحرك',
   },
 ];

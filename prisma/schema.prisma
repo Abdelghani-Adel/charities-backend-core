@@ -219,8 +219,6 @@ model Indigent {
   maritalStatus      String?        @map("marital_status")
   dependentsCount    Int?           @map("dependents_count")
   occupation         String?
-  monthlyIncome      Decimal?       @map("monthly_income") @db.Decimal(12, 2)
-  healthConditions   String?        @map("health_conditions")
   needsDescription   String?        @map("needs_description")
   status             IndigentStatus @default(active)
   isFlagged          Boolean        @default(false) @map("is_flagged")

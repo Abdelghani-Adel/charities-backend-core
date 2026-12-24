@@ -28,7 +28,7 @@ const person = (overrides: object = {}) => ({
   address: '',
   maritalStatus: 'widowed',
   dependentsCount: 3,
-  monthlyIncome: 1200.5,
+  occupation: 'عاملة نظافة',
   consentGiven: true,
   ...overrides,
 });
@@ -102,7 +102,7 @@ describe('Indigent registry (e2e)', () => {
     expect(profile).toMatchObject({
       fullName: body.fullName,
       birthDate: `19${body.nationalId.slice(1, 3)}-${body.nationalId.slice(3, 5)}-${body.nationalId.slice(5, 7)}`,
-      monthlyIncome: 1200.5,
+      occupation: 'عاملة نظافة',
       address: null,
       district: { id: choices.districtId, nameAr: 'الدهار' },
       types: [{ id: choices.typeIds[0], nameAr: 'أرامل' }],
@@ -223,7 +223,7 @@ describe('Indigent registry (e2e)', () => {
       const sent = await ask(known.id, {
         fullName: known.fullName, // the same: not part of the request
         phones: [phone],
-        monthlyIncome: null,
+        occupation: null,
         typeIds: [other.id],
         status: 'moved',
       }).expect(201);
@@ -245,7 +245,7 @@ describe('Indigent registry (e2e)', () => {
 
       // Changed directly meanwhile: the reviewer compares with today's value
       await patch(`/indigents/${known.id}`, reviewer, {
-        monthlyIncome: 900,
+        occupation: 'خياطة',
         address: 'شارع النصر',
       }).expect(204);
       const seen = (
@@ -258,13 +258,13 @@ describe('Indigent registry (e2e)', () => {
         fullName: known.fullName,
         before: {
           phones: known.phones,
-          monthlyIncome: 900,
+          occupation: 'خياطة',
           types: [{ nameAr: 'أرامل' }],
           status: 'active',
         },
         after: {
           phones: [phone],
-          monthlyIncome: null,
+          occupation: null,
           types: [{ nameAr: other.nameAr }],
           status: 'moved',
         },
@@ -279,7 +279,7 @@ describe('Indigent registry (e2e)', () => {
       expect(approved.body).toEqual({ indigentId: known.id });
       expect(await profile(known.id, owner)).toMatchObject({
         phones: [phone],
-        monthlyIncome: null,
+        occupation: null,
         types: [{ id: other.id }],
         status: 'moved',
         address: 'شارع النصر', // not in the request, so not touched
@@ -290,7 +290,7 @@ describe('Indigent registry (e2e)', () => {
         .body;
       expect(decided.before).toMatchObject({
         phones: known.phones,
-        monthlyIncome: 900,
+        occupation: 'خياطة',
       });
       const log = await t.prisma.auditLog.findMany({
         where: { entityId: known.id, action: 'indigent.updated' },
@@ -306,7 +306,7 @@ describe('Indigent registry (e2e)', () => {
       ).body;
       expect(edits.items).toMatchObject([{ id: requestId, type: 'edit' }]);
       expect(edits.items[0].fields.sort()).toEqual([
-        'monthlyIncome',
+        'occupation',
         'phones',
         'status',
         'typeIds',
@@ -552,7 +552,7 @@ describe('Indigent registry (e2e)', () => {
       await submit(waiting);
       const fresh = newId();
       const line = (id: string, name = 'سعيد إبراهيم') =>
-        `${id},${name},1012345678,أرامل / فقراء,الدهار,,متزوج,2,,"1,500",,\n`;
+        `${id},${name},1012345678,أرامل / فقراء,الدهار,,متزوج,2,,\n`;
       const file = Buffer.concat([
         await template('csv'),
         Buffer.from(
@@ -599,7 +599,7 @@ describe('Indigent registry (e2e)', () => {
         consentGiven: true,
       });
       expect(row.types).toHaveLength(2);
-      expect(row.monthlyIncome?.toNumber()).toBe(1500);
+      expect(row.dependentsCount).toBe(2);
       const untouched = await t.prisma.indigent.findUniqueOrThrow({
         where: { nationalId: registered.nationalId },
       });

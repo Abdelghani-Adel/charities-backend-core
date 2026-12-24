@@ -22,12 +22,10 @@ const HEADINGS: Record<Field, string[]> = {
   maritalStatus: ['الحالة الاجتماعية', 'marital status'],
   dependentsCount: ['عدد المعالين', 'dependents'],
   occupation: ['الوظيفة', 'occupation', 'job'],
-  monthlyIncome: ['الدخل الشهري', 'monthly income'],
-  healthConditions: ['الحالة الصحية', 'health'],
   needsDescription: ['الاحتياجات', 'needs'],
 };
 
-/** "الدخل الشهري (ج.م) *" and "الدخل الشهري" are the same heading. */
+/** "الرقم القومي (14 رقماً) *" and "الرقم القومي" are the same heading. */
 const headingKey = (text: string) =>
   searchKey(text.replace(/\([^)]*\)|\*/g, ' '));
 
@@ -163,8 +161,6 @@ function checkRow(
       : null,
     dependentsCount: toNumber(text('dependentsCount')),
     occupation: text('occupation'),
-    monthlyIncome: rounded(toNumber(text('monthlyIncome'))),
-    healthConditions: text('healthConditions'),
     needsDescription: text('needsDescription'),
   });
   if (result.success)
@@ -181,10 +177,6 @@ function checkRow(
     ),
   };
 }
-
-/** A calculated cell can hold more decimals than money has. */
-const rounded = (value: number | null) =>
-  value && Math.round(value * 100) / 100;
 
 /** Empty is null; anything else that is not a number becomes NaN, which the schema refuses. */
 function toNumber(text: string) {

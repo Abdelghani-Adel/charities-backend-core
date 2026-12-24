@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { correctAidSchema } from '../aid/aid.schemas.js';
 import { pageParam } from '../common/paging.js';
 import {
-  amount,
   optionalText,
   nameSearchKey,
   requiredText,
@@ -46,7 +45,6 @@ const typeIds = z
   .refine((ids) => new Set(ids).size === ids.length);
 
 const dependentsCount = z.number().int().min(0).max(50);
-const monthlyIncome = amount(0, 9_999_999);
 
 const orNull = <T>(value: T | null | undefined) => value ?? null;
 
@@ -61,8 +59,6 @@ export const indigentSchema = z.object({
   maritalStatus: z.enum(MARITAL_STATUSES).nullish().transform(orNull),
   dependentsCount: dependentsCount.nullish().transform(orNull),
   occupation: optionalText(100),
-  monthlyIncome: monthlyIncome.nullish().transform(orNull),
-  healthConditions: optionalText(1000),
   needsDescription: optionalText(2000),
   /** Nobody enters the registry without agreeing to share their data (FR-C10) */
   consentGiven: z.literal(true),
@@ -88,8 +84,6 @@ export const changesSchema = z.object({
   maritalStatus: z.enum(MARITAL_STATUSES).nullable().optional(),
   dependentsCount: dependentsCount.nullable().optional(),
   occupation: optionalText(100),
-  monthlyIncome: monthlyIncome.nullable().optional(),
-  healthConditions: optionalText(1000),
   needsDescription: optionalText(2000),
   status: z.enum(IndigentStatus).optional(),
 });

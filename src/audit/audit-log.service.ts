@@ -52,6 +52,9 @@ const TRACE_ONLY = new Set([
   'recordedById',
 ]);
 
+/** Health and income are no longer kept. Old entries cannot be changed, so they are left out here. */
+const REMOVED = new Set(['healthConditions', 'monthlyIncome']);
+
 /** Fields that hold ids of named things. */
 const REFERENCES = ['categoryId', 'districtId', 'typeIds', 'charityId'];
 
@@ -284,7 +287,7 @@ function changesOf(before: Values, after: Values, names: Map<string, Named>) {
     return Array.isArray(value) ? named : named[0];
   };
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .filter((field) => !TRACE_ONLY.has(field))
+    .filter((field) => !TRACE_ONLY.has(field) && !REMOVED.has(field))
     .map((field) => ({
       field,
       before: shown(field, before[field]),
