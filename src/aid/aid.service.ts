@@ -311,6 +311,12 @@ export class AidService {
     const moved =
       details.categoryId !== current.categoryId ||
       day !== toDay(current.aidDate);
+    if (
+      moved ||
+      value !== (current.amount ?? current.quantity)?.toNumber() ||
+      details.visibility !== current.visibility
+    )
+      await assertNotDistributed(current.id, tx);
     // The category on record stays allowed after it is switched off
     const category =
       details.categoryId === current.categoryId
@@ -582,6 +588,14 @@ export class AidService {
           request: null,
         };
   }
+}
+
+/** What a distribution gave follows the distribution; only the texts of one record can differ. */
+async function assertNotDistributed(aidId: string, tx: Tx) {
+  if (await tx.distributionPerson.count({ where: { aidId } }))
+    throw AppError.conflict('Given at a distribution', {
+      field: 'distributionStarted',
+    });
 }
 
 /** The value goes in the column the category is measured in. */
