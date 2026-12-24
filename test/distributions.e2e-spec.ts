@@ -206,6 +206,43 @@ describe('Distribution days (e2e)', () => {
     expect((await get(`/${id}`)).body).toMatchObject({ received: 1, given: 2 });
   });
 
+  it('keeps its figures when the aid it gave is corrected', async () => {
+    const { id: who } = await person();
+    const id = await prepare([who]);
+    const { aidId } = (await receive(id, who).expect(201)).body;
+    const correct = (changes: object) =>
+      t
+        .http()
+        .put(`/api/aid/${aidId}`)
+        .set('Cookie', owner)
+        .send({
+          categoryId: category,
+          value: 2,
+          aidDate: today(),
+          visibility: 'public',
+          description: 'كرتونة',
+          ...changes,
+        });
+    const name = `فئة ${randomUUID()}`;
+    const other = await t.prisma.aidCategory.create({
+      data: { nameAr: name, nameKey: name, unitType: 'money' },
+    });
+    for (const changes of [
+      { categoryId: other.id },
+      { value: 3 },
+      { aidDate: inDays(-1) },
+      { visibility: 'private' },
+    ])
+      expect(field(await correct(changes).expect(409))).toBe(
+        'distributionStarted',
+      );
+    await correct({ notes: 'استلمها ابنه' }).expect(204);
+    expect(
+      await t.prisma.aid.findUniqueOrThrow({ where: { id: aidId } }),
+    ).toMatchObject({ notes: 'استلمها ابنه', categoryId: category });
+    expect((await get(`/${id}`)).body).toMatchObject({ received: 1, given: 2 });
+  });
+
   it('flags recent aid beforehand and takes a reason for several at once', async () => {
     const people = await Promise.all([1, 2, 3, 4].map(() => person()));
     const [a, b, late, secret] = people.map((one) => one.id);

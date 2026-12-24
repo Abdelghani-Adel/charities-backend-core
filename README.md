@@ -62,7 +62,7 @@ Pushing to `main` deploys to the Vercel project `charities-backend-core` (`verce
 - `POST /api/distributions/:id/people/:indigentId/receive` records normal aid through `AidService.save`, dated the day they received (today, or an earlier `day` when a paper list is entered), with its id as `batch_id`. The duplicate check runs again at that moment; a reason written on the list beforehand answers it.
 - Someone counts as received while the aid of their row is active. Cancelling that aid puts them back in the queue, so there is no separate undo.
 - The row of the distribution is locked shared while someone is marked and exclusively while it is changed, and the person's row is locked too, so nobody is given twice.
-- Once someone has received, the first day, category, value and visibility are fixed, and it can be closed but not cancelled.
+- Once someone has received, the first day, category, value and visibility are fixed, and it can be closed but not cancelled. The same goes for each record of aid it gave: only its description and notes can be corrected, and anything else is a cancellation.
 
 ## Abuse reports
 
