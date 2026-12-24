@@ -11,7 +11,11 @@ export const searchKey = (value: string) =>
   toLatinDigits(value)
     .toLowerCase()
     .replace(/[\u064B-\u0652\u0640]/g, '') // vowel marks and stretching
+    // Marks that set the direction, unseen in a copied name
+    .replace(/\p{Cf}/gu, '')
     .replace(/[أإآ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
     .replace(/\s+/g, ' ')

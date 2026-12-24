@@ -364,6 +364,20 @@ describe('Indigent registry (e2e)', () => {
     });
   });
 
+  it('finds a name whatever way its hamza is written, or with unseen marks', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const body = person({ fullName: `مؤمن\u200f رئيس ${tag}` });
+    await post('/indigents', reviewer, body).expect(201);
+    for (const q of [
+      `مؤمن رئيس ${tag}`,
+      `مومن رييس ${tag}`,
+      `\u202bمؤمن رييس ${tag}\u202c`,
+    ]) {
+      const found = await post('/indigents/search', owner, { q }).expect(200);
+      expect(found.body.total).toBe(1);
+    }
+  });
+
   it('points a reviewer at people with the same phone or birth date and name', async () => {
     const known = person({ fullName: 'فتحي عبد الرحمن' });
     await post('/indigents', reviewer, known).expect(201);
