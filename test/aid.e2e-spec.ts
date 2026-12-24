@@ -532,6 +532,8 @@ describe('Aid (e2e)', () => {
       'people',
     ]);
     await post('/aid', owner, aid([])).expect(400);
+    // The database keeps two decimals, so a third would be rounded unseen
+    await post('/aid', owner, aid([id], { value: 10.005 })).expect(400);
     await post('/aid', owner, aid([id, randomUUID()])).expect(404);
     await post('/aid', admin, aid([id])).expect(403);
     await get('/aid', viewer).expect(403);

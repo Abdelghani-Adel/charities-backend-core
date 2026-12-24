@@ -29,6 +29,10 @@ export const requiredText = (max: number) => z.string().trim().min(1).max(max);
 export const optionalText = (max: number) =>
   z.string().trim().max(max).nullish().transform(emptyToNull);
 
+/** Money or a count, with as many decimals as the database keeps. More would be rounded unseen. */
+export const amount = (min: number, max: number) =>
+  z.number().min(min).max(max).multipleOf(0.01);
+
 export const phone = z
   .string()
   .transform((v) => toLatinDigits(v).trim())

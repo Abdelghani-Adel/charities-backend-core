@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { correctAidSchema } from '../aid/aid.schemas.js';
 import { pageParam } from '../common/paging.js';
 import {
+  amount,
   optionalText,
   nameSearchKey,
   requiredText,
@@ -45,7 +46,7 @@ const typeIds = z
   .refine((ids) => new Set(ids).size === ids.length);
 
 const dependentsCount = z.number().int().min(0).max(50);
-const monthlyIncome = z.number().min(0).max(9_999_999);
+const monthlyIncome = amount(0, 9_999_999);
 
 const orNull = <T>(value: T | null | undefined) => value ?? null;
 

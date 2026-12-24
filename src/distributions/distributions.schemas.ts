@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { optionalText, pastDay, requiredText } from '../common/fields.js';
+import {
+  amount,
+  optionalText,
+  pastDay,
+  requiredText,
+} from '../common/fields.js';
 import { pageParam } from '../common/paging.js';
 import {
   AidVisibility,
@@ -21,9 +26,9 @@ export const distributionSchema = z.object({
   place: optionalText(200).transform(orNull),
   categoryId: z.uuid(),
   /** For each person: EGP or a count, as the category is measured */
-  value: z.number().min(0.01).max(9_999_999),
+  value: amount(0.01, 9_999_999),
   /** All there is to give */
-  stock: z.number().min(0).max(999_999_999).nullish().transform(orNull),
+  stock: amount(0, 999_999_999).nullish().transform(orNull),
   description: optionalText(300).transform(orNull),
   visibility: z.enum(AidVisibility),
 });
