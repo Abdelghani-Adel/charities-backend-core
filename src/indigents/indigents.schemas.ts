@@ -177,6 +177,8 @@ export const searchSchema = z.object({
   typeId: z.uuid().optional(),
   /** Only people the caller's own charity has given aid to */
   served: z.boolean().default(false),
+  /** Says of each person whether this distribution of the caller's charity has them */
+  distributionId: z.uuid().optional(),
   page: pageParam,
 });
 export type IndigentSearch = z.infer<typeof searchSchema>;
