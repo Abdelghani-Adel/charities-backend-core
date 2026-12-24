@@ -110,4 +110,5 @@ Pushing to `main` deploys to the Vercel project `charities-backend-core` (`verce
 
 - Areas (`districts`), indigent types and aid categories are edited in the app by whoever holds `lists.manage`: the super admin, and admins who were given it (`src/lists`).
 - Records point at an entry by id, so renaming one shows everywhere. Entries are switched off, never deleted.
+- The unit of an aid category is fixed once aid or a distribution uses it: changing it answers 409 with `details.field` = `unitType`.
 - The super admin creates admins and sets their permissions through `/admins`.

@@ -106,6 +106,7 @@ export class ListsService {
       const changed = Object.keys(after);
       if (!changed.length) return;
 
+      if ('unitType' in after) await this.assertUnitFree(id, tx);
       const nameKey = searchKey(input.nameAr);
       await this.assertNameFree(list, nameKey, id, tx);
       await table(tx, list).update({
@@ -143,6 +144,18 @@ export class ListsService {
     ]);
     if (!districts || types !== typeIds.length)
       throw AppError.conflict('Not offered any more', { field: 'listChoice' });
+  }
+
+  /**
+   * A distribution's value, and aid when it is corrected, are read in the
+   * category's unit: 300 EGP would turn into 300 pieces.
+   */
+  private async assertUnitFree(categoryId: string, tx: Tx) {
+    const used =
+      (await tx.aid.count({ where: { categoryId } })) ||
+      (await tx.distribution.count({ where: { categoryId } }));
+    if (used)
+      throw AppError.conflict('Category is in use', { field: 'unitType' });
   }
 
   private async assertNameFree(
