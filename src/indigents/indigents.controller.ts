@@ -6,24 +6,26 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
+import { SearchText } from '../common/search-text.js';
 import {
   changesSchema,
   type IndigentChanges,
   type IndigentInput,
-  type IndigentSearch,
+  type IndigentList,
   indigentSchema,
   lookupSchema,
-  searchSchema,
+  listSchema,
 } from './indigents.schemas.js';
 import { IndigentsService } from './indigents.service.js';
 
 /**
- * The shared registry. Lookups are POSTs so that National IDs, names and phones
- * stay out of URLs, which end up in logs and browser history.
+ * The shared registry. National IDs, names and phones stay out of URLs,
+ * which end up in logs: a lookup is a POST, and the list takes them in a header.
  */
 @Controller('indigents')
 export class IndigentsController {
@@ -40,13 +42,13 @@ export class IndigentsController {
   }
 
   @RequirePermission('indigents.search')
-  @Post('search')
-  @HttpCode(200)
-  search(
+  @Get()
+  list(
     @CurrentActor() actor: Actor,
-    @Body({ schema: searchSchema }) body: IndigentSearch,
+    @Query({ schema: listSchema }) query: IndigentList,
+    @SearchText() q: string,
   ) {
-    return this.indigents.search(actor, body);
+    return this.indigents.list(actor, { ...query, q });
   }
 
   @RequirePermission('indigents.search')

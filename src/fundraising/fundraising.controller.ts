@@ -83,9 +83,9 @@ export class FundraisingController {
   contributions(
     @CurrentActor() actor: Actor,
     @Param('id', { schema: idParam }) id: string,
-    @Query({ schema: pageSchema }) { page }: PageQuery,
+    @Query({ schema: pageSchema }) query: PageQuery,
   ) {
-    return this.fundraising.contributions(actor, id, page);
+    return this.fundraising.contributions(actor, id, query);
   }
 
   @RequirePermission('fundraising.contribute')

@@ -217,12 +217,12 @@ describe('Aid (e2e)', () => {
     expect((await list('month=2025-02', other)).total).toBe(0);
 
     const served = async (cookie: string) =>
-      (
-        await post('/indigents/search', cookie, { served: true }).expect(200)
-      ).body.items.map((i: { id: string }) => i.id);
+      (await get('/indigents?served=true', cookie).expect(200)).body.items.map(
+        (i: { id: string }) => i.id,
+      );
     expect(await served(owner)).toContain(id);
     expect(await served(other)).not.toContain(id);
-    await post('/indigents/search', admin, { served: true }).expect(403);
+    await get('/indigents?served=true', admin).expect(403);
   });
 
   const put = (path: string, cookie: string, body: object) =>
@@ -303,7 +303,7 @@ describe('Aid (e2e)', () => {
     ).body;
     expect(list).toMatchObject({ money: 0, cancelled: list.total });
     expect(list.items.map((i: { id: string }) => i.id)).toContain(mine);
-    const served = await post('/indigents/search', owner, { served: true });
+    const served = await get('/indigents?served=true', owner);
     expect(served.body.items.map((i: { id: string }) => i.id)).not.toContain(
       id,
     );

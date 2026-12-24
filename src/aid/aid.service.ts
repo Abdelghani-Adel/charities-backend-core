@@ -6,7 +6,7 @@ import { visibleAid } from '../auth/policies.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
 import type { Aid, AidCategory, Prisma } from '../generated/prisma/client.js';
 import type { UnitType } from '../generated/prisma/enums.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import { dateRange, type Period } from '../common/period.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import type {
@@ -530,7 +530,7 @@ export class AidService {
   async history(
     actor: Actor,
     indigentId: string,
-    { categoryId, page }: AidHistory,
+    { categoryId, page, size }: AidHistory,
   ) {
     const where: Prisma.AidWhereInput = {
       AND: visibleAid(actor),
@@ -543,14 +543,14 @@ export class AidService {
       this.prisma.aid.findMany({
         where,
         orderBy: LATEST,
-        ...paging(page),
+        ...paging(page, size),
         select: ROW,
       }),
     ]);
     if (!person) throw AppError.notFound('Indigent');
     return {
       total,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map((row) => this.forReader(actor, row)),
     };
   }

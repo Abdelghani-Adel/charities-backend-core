@@ -64,6 +64,13 @@ describe('Indigent registry (e2e)', () => {
     (path: string, cookie: string, body?: object) =>
       t.http()[method](`/api${path}`).set('Cookie', cookie).send(body);
   const get = call('get');
+  const list = (
+    cookie: string,
+    { q = '', ...filters }: { q?: string; [filter: string]: unknown },
+  ) =>
+    get('/indigents', cookie)
+      .query(filters)
+      .set('X-Search', encodeURIComponent(q));
   const post = call('post');
   const put = call('put');
   const patch = call('patch');
@@ -140,11 +147,7 @@ describe('Indigent registry (e2e)', () => {
       data: { isFlagged: true },
     });
     const found = async (body: object) =>
-      (
-        await post('/indigents/search', reviewer, { q: tag, ...body }).expect(
-          200,
-        )
-      ).body;
+      (await list(reviewer, { q: tag, ...body }).expect(200)).body;
     expect((await found({})).total).toBe(2);
     expect((await found({ flagged: true })).items).toMatchObject([
       { nationalId: one.nationalId, isFlagged: true },
@@ -353,7 +356,7 @@ describe('Indigent registry (e2e)', () => {
         birthDate: `1975-${nationalId.slice(3, 5)}-${nationalId.slice(5, 7)}`,
         phones: known.phones,
       });
-      const found = await post('/indigents/search', owner, {
+      const found = await list(owner, {
         q: 'اسماء ابراهيم',
       });
       expect(found.body.total).toBeGreaterThan(0);
@@ -397,7 +400,7 @@ describe('Indigent registry (e2e)', () => {
       `مومن رييس ${tag}`,
       `\u202bمؤمن رييس ${tag}\u202c`,
     ]) {
-      const found = await post('/indigents/search', owner, { q }).expect(200);
+      const found = await list(owner, { q }).expect(200);
       expect(found.body.total).toBe(1);
     }
   });
@@ -427,7 +430,7 @@ describe('Indigent registry (e2e)', () => {
       const known = person({ phones: [phone] });
       await post('/indigents', reviewer, known).expect(201);
       for (const q of [local, phone]) {
-        const found = await post('/indigents/search', owner, { q }).expect(200);
+        const found = await list(owner, { q }).expect(200);
         expect(
           found.body.items.map((i: { nationalId: string }) => i.nationalId),
         ).toContain(known.nationalId);
@@ -444,12 +447,12 @@ describe('Indigent registry (e2e)', () => {
       body.nationalId.slice(0, 12),
       body.phones[0],
     ]) {
-      const res = await post('/indigents/search', reviewer, { q }).expect(200);
+      const res = await list(reviewer, { q }).expect(200);
       expect(
         res.body.items.map((i: { nationalId: string }) => i.nationalId),
       ).toContain(body.nationalId);
     }
-    const none = await post('/indigents/search', reviewer, {
+    const none = await list(reviewer, {
       q: tag,
       status: 'moved',
     });
@@ -457,15 +460,15 @@ describe('Indigent registry (e2e)', () => {
     const { districtId, typeIds } = choices;
     const typeId = typeIds[0];
     const filtered = { q: tag, districtId, typeId };
-    const both = await post('/indigents/search', reviewer, filtered);
+    const both = await list(reviewer, filtered);
     expect(both.body.total).toBe(1);
     const other = await t.prisma.district.findFirstOrThrow({
       where: { id: { not: districtId } },
     });
     const elsewhere = { ...filtered, districtId: other.id };
-    const empty = await post('/indigents/search', reviewer, elsewhere);
+    const empty = await list(reviewer, elsewhere);
     expect(empty.body.total).toBe(0);
-    const shared = await post('/indigents/search', owner, filtered).expect(200);
+    const shared = await list(owner, filtered).expect(200);
     expect(shared.body).toEqual(both.body);
   });
 
@@ -474,14 +477,14 @@ describe('Indigent registry (e2e)', () => {
     for (let i = 0; i < 3; i++)
       await post('/indigents', reviewer, person({ fullName })).expect(201);
     const search = async (body: object) =>
-      (await post('/indigents/search', owner, { q: fullName, ...body })).body;
+      (await list(owner, { q: fullName, ...body })).body;
     const all = await search({ size: 1000 });
     expect(all).toMatchObject({ total: 3, pageSize: 1000 });
     expect(all.items).toHaveLength(3);
     const second = await search({ size: 2, page: 2 });
     expect(second).toMatchObject({ total: 3, pageSize: 2 });
     expect(second.items).toEqual([all.items[2]]);
-    await post('/indigents/search', owner, { size: 1001 }).expect(400);
+    await list(owner, { size: 1001 }).expect(400);
 
     for (const [path, cookie] of [
       ['/indigent-requests', superAdmin],
@@ -493,6 +496,8 @@ describe('Indigent registry (e2e)', () => {
       ['/aid', owner],
       ['/distributions', owner],
       [`/charities/${charityId}/users`, owner],
+      ['/notifications', owner],
+      [`/indigents/${all.items[0].id}/aid`, owner],
     ]) {
       const { body } = await get(`${path}?size=1`, cookie).expect(200);
       expect(body.pageSize, path).toBe(1);
@@ -505,7 +510,7 @@ describe('Indigent registry (e2e)', () => {
     const name = `نسبة ${tag} 5% أ_ب`;
     await post('/indigents', reviewer, person({ fullName: name })).expect(201);
     const total = async (q: string) =>
-      (await post('/indigents/search', owner, { q }).expect(200)).body.total;
+      (await list(owner, { q }).expect(200)).body.total;
     expect(await total(`${tag} 5%`)).toBe(1);
     expect(await total(`${tag} 5% أ_ب`)).toBe(1);
     for (const q of [`${tag}%أ`, `${tag}_5`, `${tag}\\`])
@@ -541,7 +546,7 @@ describe('Indigent registry (e2e)', () => {
     const name = `كريم عبد الله سيد ${tag}`;
     await post('/indigents', reviewer, person({ fullName: name })).expect(201);
     const total = async (q: string) =>
-      (await post('/indigents/search', owner, { q }).expect(200)).body.total;
+      (await list(owner, { q }).expect(200)).body.total;
     for (const q of [`كريم سيد ${tag}`, `${tag} سيد  كريم`, `كري ${tag}`])
       expect(await total(q)).toBe(1);
     // Every word has to be there
@@ -674,9 +679,9 @@ describe('Indigent registry (e2e)', () => {
         person({ fullName: `${tag} ${name} سيد` }),
       ).expect(201);
     const names = async (q: string) =>
-      (
-        await post('/indigents/search', owner, { q }).expect(200)
-      ).body.items.map((p: { fullName: string }) => p.fullName);
+      (await list(owner, { q }).expect(200)).body.items.map(
+        (p: { fullName: string }) => p.fullName,
+      );
     for (const q of [`${tag} عبد الله`, `${tag} عبدالله س`, `${tag} عبد`])
       expect(await names(q)).toHaveLength(2);
     // Shown as it was written

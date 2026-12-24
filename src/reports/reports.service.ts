@@ -465,7 +465,7 @@ function monthsBefore(day: string, months: number) {
 }
 
 const rowsOf = ({ page, whole }: { page: number; whole?: string }) =>
-  whole ? { skip: 0, take: WHOLE } : paging(page);
+  whole ? { skip: 0, take: WHOLE } : paging(page, PAGE_SIZE);
 
 /** Orders rows by a column, and takes one page of them or, to print, all. */
 function cut<T extends { id: string }>(

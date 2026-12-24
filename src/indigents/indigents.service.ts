@@ -183,7 +183,7 @@ export class IndigentsService {
   }
 
   /** The registry list, shared by the platform and every charity. */
-  async search(
+  async list(
     actor: Actor,
     { page, size, distributionId, ...filters }: IndigentSearch,
   ) {

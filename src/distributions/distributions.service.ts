@@ -11,7 +11,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
 import { AppError } from '../common/errors/app-error.js';
 import { today } from '../common/fields.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { DistributionStatus } from '../generated/prisma/enums.js';
 import { matchesText, searchFilter } from '../indigents/indigents.service.js';
@@ -21,7 +21,7 @@ import {
   type DistributionList,
   type Matching,
   MAX_LISTED,
-  type PeopleSearch,
+  type PeopleList,
   type Receive,
   type Sheet,
 } from './distributions.schemas.js';
@@ -347,7 +347,11 @@ export class DistributionsService {
   }
 
   /** The people on the list, with what each received or why they are flagged. */
-  async people(actor: Actor, id: string, { q, state, page }: PeopleSearch) {
+  async people(
+    actor: Actor,
+    id: string,
+    { q, state, page, size }: PeopleList & { q: string },
+  ) {
     const row = await this.own(actor, id);
     const where: Prisma.DistributionPersonWhereInput = {
       AND: await this.inState(actor, row, state),
@@ -356,9 +360,9 @@ export class DistributionsService {
     };
     const [total, items] = await Promise.all([
       this.prisma.distributionPerson.count({ where }),
-      this.rows(actor, row, where, paging(page)),
+      this.rows(actor, row, where, paging(page, size)),
     ]);
-    return { total, pageSize: PAGE_SIZE, items };
+    return { total, pageSize: size, items };
   }
 
   async sheet(actor: Actor, id: string, { state }: Sheet) {

@@ -132,11 +132,9 @@ describe('Distribution days (e2e)', () => {
       undecided: 0,
     });
 
-    const found = await post(
-      `/${id}/people/search`,
-      { q: first.nationalId },
-      employee,
-    ).expect(200);
+    const found = await get(`/${id}/people`, employee)
+      .set('X-Search', first.nationalId)
+      .expect(200);
     expect(found.body).toMatchObject({
       total: 1,
       items: [
@@ -255,7 +253,7 @@ describe('Distribution days (e2e)', () => {
       recent: 2,
       undecided: 2,
     });
-    const flagged = await post(`/${id}/people/search`, { state: 'recent' });
+    const flagged = await get(`/${id}/people?state=recent`);
     expect(flagged.body.total).toBe(2);
     expect(flagged.body.items[0].recent).toHaveLength(1);
 
@@ -311,9 +309,9 @@ describe('Distribution days (e2e)', () => {
     const search = async (body: object, cookie = owner) =>
       t
         .http()
-        .post('/api/indigents/search')
+        .get('/api/indigents')
         .set('Cookie', cookie)
-        .send({ districtId, ...body });
+        .query({ districtId, ...body });
     const listed = async (cookie: string) =>
       Object.fromEntries(
         (await search({ distributionId: id }, cookie)).body.items.map(
@@ -374,7 +372,7 @@ describe('Distribution days (e2e)', () => {
     await get(`/${id}`, stranger).expect(404);
     await receive(id, who, {}, stranger).expect(404);
     await receive(id, (await person()).id).expect(404); // not on the list
-    await post(`/${id}/people/search`, {}, stranger).expect(404);
+    await get(`/${id}/people`, stranger).expect(404);
     await get('', admin).expect(403);
   });
 

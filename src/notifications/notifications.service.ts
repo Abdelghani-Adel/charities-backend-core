@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { visibleReports, visibleRequests } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
   AbuseReportStatus,
@@ -150,7 +150,7 @@ export class NotificationsService {
     });
   }
 
-  async list(actor: Actor, { status, page }: NotificationList) {
+  async list(actor: Actor, { status, page, size }: NotificationList) {
     const mine = { userId: actor.id };
     const [all, unread, rows] = await Promise.all([
       this.prisma.notification.count({ where: mine }),
@@ -158,7 +158,7 @@ export class NotificationsService {
       this.prisma.notification.findMany({
         where: { ...mine, isRead: status && status === 'read' },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         omit: { userId: true, entityType: true },
       }),
     ]);
@@ -167,7 +167,7 @@ export class NotificationsService {
     return {
       counts,
       total: status ? counts[status] : all,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map((row) => {
         const found = subjects.get(row.entityId);
         if (!found) return { ...row, subject: null };

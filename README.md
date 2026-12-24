@@ -39,13 +39,13 @@ Pushing to `main` deploys to the Vercel project `charities-backend-core` (`verce
 - Who holds which permission lives in one place: `src/auth/permissions.ts`. Who may act on which user lives in `src/auth/policies.ts`, with `charityScope(actor)` for charity-owned queries.
 - Every change records an audit entry through `AuditService.record(entry, tx)` inside the same transaction. The `audit_logs` table rejects UPDATE and DELETE.
 - Errors always come back as `{ statusCode, code, message, details? }`; codes are listed in `src/common/errors/app-error.ts`.
-- Every list is paged: take `pageParam` in the query schema, use `paging(page)` and answer `{ total, pageSize, items }` (`src/common/paging.ts`). End `orderBy` with `id` so pages never overlap. Whole lists are only for filling dropdowns (`/lists`, `/charities/options`).
+- Every list is paged: take `pageParam` and `sizeParam` in the query schema, use `paging(page, size)` and answer `{ total, pageSize, items }` (`src/common/paging.ts`). End `orderBy` with `id` so pages never overlap. Whole lists are only for filling dropdowns (`/lists`, `/charities/options`).
 
 ## Indigent registry
 
 - A charity's new person is an `indigent_requests` row until a reviewer approves it; only then does it enter `indigents`. Reviewers can also add directly.
 - Changes to a registered person work the same way: a charity sends an edit request with a reason (`POST /api/indigent-requests/edit`), stored as `{ before, after }` for the changed fields only, and nothing changes until a reviewer approves it. A charity has one open edit request per person and can't change the National ID. Reviewers (`indigents.review`) edit directly with `PATCH /api/indigents/:id`, National ID included.
-- National IDs, names and phones are looked up with POST bodies, never in URLs.
+- National IDs, names and phones never go in URLs, which are logged. The lists of people (`GET /api/indigents`, `GET /api/distributions/:id/people`) take their filters in the query string and the search text, URI-encoded, in the `X-Search` header (`@SearchText()`); a whole National ID is looked up with `POST /api/indigents/lookup`.
 - The super admin imports lists from `.xlsx` or CSV (`src/indigents/import`). Column headings are matched in `import-rows.ts`; the downloadable templates in `src/indigents/import/templates` must keep the same headings. `template.ts` writes the current areas and types into the Excel one when it is downloaded.
 
 ## Aid

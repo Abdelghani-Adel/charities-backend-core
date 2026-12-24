@@ -11,6 +11,7 @@ import {
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
+import { SearchText } from '../common/search-text.js';
 import type { DistributionStatus } from '../generated/prisma/enums.js';
 import {
   chosenSchema,
@@ -20,7 +21,7 @@ import {
   distributionSchema,
   type Matching,
   matchingSchema,
-  type PeopleSearch,
+  type PeopleList,
   peopleSchema,
   reasonSchema,
   type Receive,
@@ -96,16 +97,15 @@ export class DistributionsController {
     return this.distributions.sheet(actor, id, query);
   }
 
-  /** In a POST body, since names and National IDs stay out of URLs */
   @RequirePermission('aid.record')
-  @Post(':id/people/search')
-  @HttpCode(200)
+  @Get(':id/people')
   people(
     @CurrentActor() actor: Actor,
     @Param('id', { schema: idParam }) id: string,
-    @Body({ schema: peopleSchema }) body: PeopleSearch,
+    @Query({ schema: peopleSchema }) query: PeopleList,
+    @SearchText() q: string,
   ) {
-    return this.distributions.people(actor, id, body);
+    return this.distributions.people(actor, id, { ...query, q });
   }
 
   @RequirePermission('distributions.manage')

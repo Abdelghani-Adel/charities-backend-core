@@ -159,22 +159,28 @@ export function toChangedData(changes: IndigentChanges) {
 
 export const lookupSchema = z.object({ nationalId });
 
+/** A filter that is on or off, as a query string or a JSON body has it */
+const onOff = z.union([z.boolean(), z.stringbool()]);
+
 export const searchSchema = z.object({
   /** Part of a name, the start of a National ID, or a phone */
   q: z.string().trim().max(200).default(''),
   status: z.enum(IndigentStatus).optional(),
   /** Only people with a confirmed abuse report */
-  flagged: z.literal(true).optional(),
+  flagged: onOff.optional(),
   districtId: z.uuid().optional(),
   typeId: z.uuid().optional(),
   /** Only people the caller's own charity has given aid to */
-  served: z.boolean().default(false),
+  served: onOff.default(false),
   /** Says of each person whether this distribution of the caller's charity has them */
   distributionId: z.uuid().optional(),
   page: pageParam,
   size: sizeParam,
 });
 export type IndigentSearch = z.infer<typeof searchSchema>;
+/** The query string of the list. The search text is in a header: see `SearchText` */
+export const listSchema = searchSchema.omit({ q: true });
+export type IndigentList = z.infer<typeof listSchema>;
 
 export const requestListSchema = z.object({
   status: z.enum(IndigentRequestStatus).optional(),

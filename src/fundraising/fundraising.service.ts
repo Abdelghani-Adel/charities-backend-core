@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, isCharityRole } from '../auth/actor.js';
 import { AppError, ErrorCode } from '../common/errors/app-error.js';
 import { today } from '../common/fields.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { type PageQuery, paging } from '../common/paging.js';
 import { instantRange, type Period } from '../common/period.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { FundraisingCaseStatus } from '../generated/prisma/enums.js';
@@ -207,7 +207,7 @@ export class FundraisingService {
     });
   }
 
-  async contributions(actor: Actor, caseId: string, page: number) {
+  async contributions(actor: Actor, caseId: string, { page, size }: PageQuery) {
     const where = { caseId };
     const [found, total, rows] = await Promise.all([
       this.prisma.fundraisingCase.count({ where: { id: caseId } }),
@@ -219,7 +219,7 @@ export class FundraisingService {
           { createdAt: 'desc' },
           { id: 'asc' },
         ],
-        ...paging(page),
+        ...paging(page, size),
         select: {
           id: true,
           amount: true,
@@ -242,7 +242,7 @@ export class FundraisingService {
     if (!found) throw AppError.notFound('Case');
     return {
       total,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map(({ recordedBy, cancelReason, ...row }) => {
         const own = recordedBy.charityId === actor.charityId;
         // As with aid: other charities see which charity, not who or why

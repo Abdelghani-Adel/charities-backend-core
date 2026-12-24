@@ -61,11 +61,11 @@ export type Matching = z.infer<typeof matchingSchema>;
 export const PEOPLE_STATES = ['waiting', 'received', 'recent'] as const;
 const state = z.enum(PEOPLE_STATES).optional();
 export const peopleSchema = z.object({
-  q: z.string().trim().max(200).default(''),
   state,
   page: pageParam,
+  size: sizeParam,
 });
-export type PeopleSearch = z.infer<typeof peopleSchema>;
+export type PeopleList = z.infer<typeof peopleSchema>;
 export const sheetSchema = z.object({ state });
 export type Sheet = z.infer<typeof sheetSchema>;
 
