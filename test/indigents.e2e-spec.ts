@@ -487,6 +487,18 @@ describe('Indigent registry (e2e)', () => {
     await get('/indigent-requests', plainCookie).expect(403);
   });
 
+  it('finds a name by some of its words, in any order', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const name = `كريم عبد الله سيد ${tag}`;
+    await post('/indigents', reviewer, person({ fullName: name })).expect(201);
+    const total = async (q: string) =>
+      (await post('/indigents/search', owner, { q }).expect(200)).body.total;
+    for (const q of [`كريم سيد ${tag}`, `${tag} سيد  كريم`, `كري ${tag}`])
+      expect(await total(q)).toBe(1);
+    // Every word has to be there
+    expect(await total(`كريم حسن ${tag}`)).toBe(0);
+  });
+
   describe('import', () => {
     const upload = (
       path: string,
