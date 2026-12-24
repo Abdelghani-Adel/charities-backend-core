@@ -49,6 +49,11 @@ const SELECT = {
 
 type Row = Prisma.IndigentRequestGetPayload<{ select: typeof SELECT }>;
 
+/** Not decided yet: with the reviewer, or back with its charity to complete */
+const OPEN = {
+  in: ['pending', 'changes_requested'],
+} satisfies Prisma.EnumIndigentRequestStatusFilter;
+
 /** The payload of an edit: the changed fields only, before and after (FR-C5). */
 interface Edit {
   before: EditValues;
@@ -262,6 +267,7 @@ export class RequestsService {
           indigentId!,
           changes,
           tx,
+          id,
         );
         await this.sent(actor, 'resubmitted', id, { ...payload, reason }, tx);
         return {
@@ -275,12 +281,14 @@ export class RequestsService {
     });
   }
 
-  /** What to store for an edit: something must change, and a charity has one edit per person under review. */
+  /** What to store for an edit: something must change, and a charity has one open edit per person. */
   private async checkEdit(
     charityId: string,
     indigentId: string,
     changes: IndigentChanges,
     tx: Tx,
+    /** The request being sent again does not stand in its own way */
+    except?: string,
   ) {
     // Locks the person, so sending twice at once cannot pass the check below
     const { before, after } = await this.indigents.compare(
@@ -289,7 +297,13 @@ export class RequestsService {
       tx,
     );
     const waiting = await tx.indigentRequest.findFirst({
-      where: { type: 'edit', status: 'pending', indigentId, charityId },
+      where: {
+        type: 'edit',
+        status: OPEN,
+        indigentId,
+        charityId,
+        id: except && { not: except },
+      },
     });
     if (waiting)
       throw AppError.conflict('An edit is under review', { field: 'edit' });
@@ -341,7 +355,7 @@ export class RequestsService {
     const own = { id, type, ...this.scope(actor) };
     await this.prisma.$transaction(async (tx) => {
       await this.move(own, 'changes_requested', tx, async ({ aidId }) => {
-        const { payload } = await this.checkAid(actor, aidId!, input, tx);
+        const { payload } = await this.checkAid(actor, aidId!, input, tx, id);
         await this.sent(
           actor,
           'resubmitted',
@@ -361,12 +375,13 @@ export class RequestsService {
     });
   }
 
-  /** What to store for it: a correction must change something, and one request per aid is under review. */
+  /** What to store for it: a correction must change something, and there is one open request per aid. */
   private async checkAid(
     actor: Actor,
     aidId: string,
     input: AidRequest,
     tx: Tx,
+    except?: string,
   ) {
     const correction = input.type === 'aid_correct' ? input.changes : null;
     // Locks the aid, so sending twice at once cannot pass the check below
@@ -377,7 +392,7 @@ export class RequestsService {
       tx,
     );
     const waiting = await tx.indigentRequest.findFirst({
-      where: { aidId, status: 'pending' },
+      where: { aidId, status: OPEN, id: except && { not: except } },
     });
     if (waiting)
       throw AppError.conflict('A request is under review', {

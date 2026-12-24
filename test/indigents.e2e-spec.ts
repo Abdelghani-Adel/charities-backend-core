@@ -304,6 +304,10 @@ describe('Indigent registry (e2e)', () => {
       ]);
       expect((await profile(known.id, otherCharity)).openEdits).toEqual([]);
 
+      // It is still open, so a second one has to wait
+      const second = await ask(known.id, { address: 'غيره' }).expect(409);
+      expect(second.body.details).toEqual({ field: 'edit' });
+
       const body = { changes: { address: 'شارع البحر' }, reason: 'انتقال' };
       await put(`/indigent-requests/${id}/edit`, otherCharity, body).expect(
         404,
