@@ -52,8 +52,8 @@ const TRACE_ONLY = new Set([
   'recordedById',
 ]);
 
-/** Health and income are no longer kept. Old entries cannot be changed, so they are left out here. */
-const REMOVED = new Set(['healthConditions', 'monthlyIncome']);
+/** No longer kept. Old entries cannot be changed, so these are left out here. */
+const REMOVED = new Set(['consentGiven', 'healthConditions', 'monthlyIncome']);
 
 /** Fields that hold ids of named things. */
 const REFERENCES = ['categoryId', 'districtId', 'typeIds', 'charityId'];

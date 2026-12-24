@@ -35,8 +35,6 @@ const importSchema = z.object({
     .union([z.literal(''), z.uuid()])
     .optional()
     .transform((v) => v || null),
-  /** Stands for the consent box of the add form, for everyone in the file */
-  consentGiven: z.literal('true'),
 });
 
 /** Bulk import of an existing list, by the super admin. */

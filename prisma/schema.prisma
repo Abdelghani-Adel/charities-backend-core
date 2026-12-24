@@ -222,7 +222,6 @@ model Indigent {
   needsDescription   String?        @map("needs_description")
   status             IndigentStatus @default(active)
   isFlagged          Boolean        @default(false) @map("is_flagged")
-  consentGiven       Boolean        @default(false) @map("consent_given")
   createdByCharityId String?        @map("created_by_charity_id") @db.Uuid
   approvedById       String?        @map("approved_by") @db.Uuid
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz

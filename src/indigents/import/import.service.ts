@@ -67,7 +67,7 @@ export class ImportService {
           const batch = accepted.slice(i, i + BATCH);
           const created = await tx.indigent.createManyAndReturn({
             data: batch.map((row) => ({
-              ...toIndigentData({ ...row, consentGiven: true }),
+              ...toIndigentData(row),
               createdByCharityId: charityId,
               approvedById: actor.id,
             })),

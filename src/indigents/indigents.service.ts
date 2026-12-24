@@ -42,7 +42,6 @@ const PROFILE = {
   dependentsCount: true,
   occupation: true,
   needsDescription: true,
-  consentGiven: true,
   createdAt: true,
   updatedAt: true,
   createdByCharity: { select: { nameAr: true, nameEn: true } },

@@ -60,8 +60,6 @@ export const indigentSchema = z.object({
   dependentsCount: dependentsCount.nullish().transform(orNull),
   occupation: optionalText(100),
   needsDescription: optionalText(2000),
-  /** Nobody enters the registry without agreeing to share their data (FR-C10) */
-  consentGiven: z.literal(true),
 });
 
 /**
@@ -116,13 +114,11 @@ export const newAidRequestSchema = z
 export type NewAidRequest = z.infer<typeof newAidRequestSchema>;
 
 /** A row of an imported list: old lists often lack a phone, an area or a type. */
-export const importRowSchema = indigentSchema
-  .omit({ consentGiven: true })
-  .extend({
-    phones: phones.max(5),
-    districtId: z.uuid().nullable(),
-    typeIds,
-  });
+export const importRowSchema = indigentSchema.extend({
+  phones: phones.max(5),
+  districtId: z.uuid().nullable(),
+  typeIds,
+});
 
 export type IndigentInput = Omit<
   z.infer<typeof indigentSchema>,

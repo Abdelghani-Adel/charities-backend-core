@@ -29,7 +29,6 @@ const person = (overrides: object = {}) => ({
   maritalStatus: 'widowed',
   dependentsCount: 3,
   occupation: 'عاملة نظافة',
-  consentGiven: true,
   ...overrides,
 });
 
@@ -490,14 +489,12 @@ describe('Indigent registry (e2e)', () => {
         nationalId: '29913013100118',
         phones: [],
         typeIds: [],
-        consentGiven: false,
       }),
     ).expect(400);
     expect(bad.body.details.map((d: { path: string }) => d.path)).toEqual([
       'nationalId',
       'phones',
       'typeIds',
-      'consentGiven',
     ]);
     const id = await submit(person());
     await post(`/indigent-requests/${id}/approve`, owner, {}).expect(403);
@@ -580,9 +577,7 @@ describe('Indigent registry (e2e)', () => {
       expect(checked.body).toMatchObject(expected);
       expect((await lookup(fresh, owner)).result).toBe('none');
 
-      await upload('', file).expect(400); // consent not confirmed
       const done = await upload('', file, superAdmin, {
-        consentGiven: 'true',
         charityId,
       }).expect(200);
       expect(done.body).toMatchObject(expected);
@@ -596,7 +591,6 @@ describe('Indigent registry (e2e)', () => {
         maritalStatus: 'married',
         createdByCharityId: charityId,
         districtId: choices.districtId,
-        consentGiven: true,
       });
       expect(row.types).toHaveLength(2);
       expect(row.dependentsCount).toBe(2);

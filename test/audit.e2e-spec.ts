@@ -109,9 +109,13 @@ describe('Audit log (e2e)', () => {
           .expect(200)
       ).body;
 
-    it('leaves out the health and income of old entries', async () => {
+    it('leaves out what is no longer kept from old entries', async () => {
       const actor = await createUser(t.prisma, { role: 'admin' });
-      const removed = { monthlyIncome: 900, healthConditions: 'x' };
+      const removed = {
+        monthlyIncome: 900,
+        healthConditions: 'x',
+        consentGiven: true,
+      };
       await t.prisma.auditLog.create({
         data: {
           actorId: actor.id,

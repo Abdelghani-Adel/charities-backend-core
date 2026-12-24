@@ -146,7 +146,6 @@ async function add() {
       address: `شارع ${i + 1}`,
       districtId: idOf(districts, area),
       typeIds: names.map((name) => idOf(types, name)),
-      consentGiven: true,
     }),
   ).filter((row) => !known.has(row.nationalId));
 
