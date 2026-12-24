@@ -417,6 +417,18 @@ describe('Indigent registry (e2e)', () => {
     expect(shared.body).toEqual(both.body);
   });
 
+  it('looks for % and _ as they are written', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const name = `نسبة ${tag} 5% أ_ب`;
+    await post('/indigents', reviewer, person({ fullName: name })).expect(201);
+    const total = async (q: string) =>
+      (await post('/indigents/search', owner, { q }).expect(200)).body.total;
+    expect(await total(`${tag} 5%`)).toBe(1);
+    expect(await total(`${tag} 5% أ_ب`)).toBe(1);
+    for (const q of [`${tag}%أ`, `${tag}_5`, `${tag}\\`])
+      expect(await total(q)).toBe(0);
+  });
+
   it('refuses bad data and people without the right role', async () => {
     const bad = await post(
       '/indigent-requests',
