@@ -2,7 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import { periodFields } from '../common/period.js';
 import { ACTION_GROUPS } from './audit.actions.js';
 import { AuditLogService } from './audit-log.service.js';
@@ -13,6 +13,7 @@ const listSchema = z.object({
   group: z.enum(ACTION_GROUPS).optional(),
   actorId: z.uuid().optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type AuditQuery = z.infer<typeof listSchema>;
 

@@ -5,10 +5,18 @@ export const PAGE_SIZE = 25;
 
 export const pageParam = z.coerce.number().int().min(1).max(100_000).default(1);
 
-export const pageSchema = z.object({ page: pageParam });
+/** How many rows a page has. Printing a list asks for long pages, to need few of them. */
+export const sizeParam = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(1000)
+  .default(PAGE_SIZE);
+
+export const pageSchema = z.object({ page: pageParam, size: sizeParam });
 export type PageQuery = z.infer<typeof pageSchema>;
 
-export const paging = (page: number) => ({
-  skip: (page - 1) * PAGE_SIZE,
-  take: PAGE_SIZE,
+export const paging = (page: number, size = PAGE_SIZE) => ({
+  skip: (page - 1) * size,
+  take: size,
 });

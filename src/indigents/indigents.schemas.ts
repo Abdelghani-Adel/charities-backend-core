@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { correctAidSchema } from '../aid/aid.schemas.js';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import {
   optionalText,
   nameSearchKey,
@@ -172,6 +172,7 @@ export const searchSchema = z.object({
   /** Says of each person whether this distribution of the caller's charity has them */
   distributionId: z.uuid().optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type IndigentSearch = z.infer<typeof searchSchema>;
 
@@ -179,6 +180,7 @@ export const requestListSchema = z.object({
   status: z.enum(IndigentRequestStatus).optional(),
   type: z.enum(IndigentRequestType).optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type RequestList = z.infer<typeof requestListSchema>;
 

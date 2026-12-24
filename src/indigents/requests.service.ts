@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { visibleRequests } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
   IndigentRequestStatus,
@@ -103,7 +103,7 @@ export class RequestsService {
     return visibleRequests(actor);
   }
 
-  async list(actor: Actor, { status, type, page }: RequestList) {
+  async list(actor: Actor, { status, type, page, size }: RequestList) {
     const scope = { ...this.scope(actor), type };
     const [groups, rows] = await Promise.all([
       this.prisma.indigentRequest.groupBy({
@@ -123,7 +123,7 @@ export class RequestsService {
           },
           { id: 'asc' },
         ],
-        ...paging(page),
+        ...paging(page, size),
         select: SELECT,
       }),
     ]);
@@ -139,7 +139,7 @@ export class RequestsService {
       total: status
         ? counts[status]
         : Object.values(counts).reduce((a, b) => a + b, 0),
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map(toItem),
     };
   }

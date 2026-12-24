@@ -31,8 +31,8 @@ export class AdminsController {
   constructor(private readonly admins: AdminsService) {}
 
   @Get()
-  list(@Query({ schema: pageSchema }) { page }: PageQuery) {
-    return this.admins.list(page);
+  list(@Query({ schema: pageSchema }) query: PageQuery) {
+    return this.admins.list(query);
   }
 
   @Post()

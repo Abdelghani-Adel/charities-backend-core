@@ -484,7 +484,7 @@ export class AidService {
   }
 
   /** What the user's own charity gave, newest first. */
-  async list(actor: Actor, { month, page, ...filters }: AidList) {
+  async list(actor: Actor, { month, page, size, ...filters }: AidList) {
     const { charityId } = actor;
     if (!charityId) throw AppError.forbidden();
     const where: Prisma.AidWhereInput = {
@@ -502,7 +502,7 @@ export class AidService {
       this.prisma.aid.findMany({
         where,
         orderBy: LATEST,
-        ...paging(page),
+        ...paging(page, size),
         select: {
           ...ROW,
           indigent: { select: { id: true, fullName: true } },
@@ -518,7 +518,7 @@ export class AidService {
       /** How many of them are cancelled; their money is not counted */
       cancelled,
       money: active?._sum.amount?.toNumber() ?? 0,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map(({ recordedBy, ...row }) => ({
         ...toItem(row),
         recordedBy: recordedBy.fullName,

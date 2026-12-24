@@ -17,9 +17,9 @@ export class CharityUsersController {
   list(
     @CurrentActor() actor: Actor,
     @Param('charityId', { schema: idParam }) charityId: string,
-    @Query({ schema: pageSchema }) { page }: PageQuery,
+    @Query({ schema: pageSchema }) query: PageQuery,
   ) {
-    return this.users.listForCharity(actor, charityId, page);
+    return this.users.listForCharity(actor, charityId, query);
   }
 
   @Post()

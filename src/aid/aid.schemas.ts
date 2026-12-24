@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import {
   amount,
   optionalText,
@@ -49,6 +49,7 @@ export const historySchema = z.object({
 export type AidHistory = z.infer<typeof historySchema>;
 
 export const aidListSchema = historySchema.extend({
+  size: sizeParam,
   month: z
     .string()
     .regex(/^20\d\d-(0[1-9]|1[0-2])$/)

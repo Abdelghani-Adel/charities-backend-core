@@ -5,7 +5,7 @@ import {
   pastDay,
   requiredText,
 } from '../common/fields.js';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import {
   AidVisibility,
   DistributionStatus,
@@ -37,6 +37,7 @@ export type DistributionInput = z.infer<typeof distributionSchema>;
 export const distributionListSchema = z.object({
   status: z.enum(DistributionStatus).optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type DistributionList = z.infer<typeof distributionListSchema>;
 
@@ -53,7 +54,7 @@ export const reasonSchema = z.object({
   reason: requiredText(500),
 });
 
-export const matchingSchema = searchSchema.omit({ page: true });
+export const matchingSchema = searchSchema.omit({ page: true, size: true });
 export type Matching = z.infer<typeof matchingSchema>;
 
 /** "recent": waiting, and they recently received the same */

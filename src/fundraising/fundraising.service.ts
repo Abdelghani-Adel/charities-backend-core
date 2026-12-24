@@ -82,7 +82,10 @@ export class FundraisingService {
     });
   }
 
-  async list(actor: Actor, { from, indigentId, type, status, page }: CaseList) {
+  async list(
+    actor: Actor,
+    { from, indigentId, type, status, page, size }: CaseList,
+  ) {
     if (from === 'own' && !actor.charityId) throw AppError.forbidden();
     const scope: Prisma.FundraisingCaseWhereInput = {
       charityId: from === 'own' ? actor.charityId! : undefined,
@@ -98,7 +101,7 @@ export class FundraisingService {
       this.prisma.fundraisingCase.findMany({
         where: { ...scope, status },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         select: ROW,
       }),
     ]);
@@ -114,7 +117,7 @@ export class FundraisingService {
       total: status
         ? counts[status]
         : Object.values(counts).reduce((a, b) => a + b, 0),
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: await this.withRaised(rows),
     };
   }

@@ -7,7 +7,7 @@ import {
   grantFor,
 } from '../auth/permissions.js';
 import { AppError } from '../common/errors/app-error.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { type PageQuery, paging } from '../common/paging.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
 import { type NewUser, USER_SELECT, UsersService } from './users.service.js';
 
@@ -19,13 +19,13 @@ export class AdminsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(page: number) {
+  async list({ page, size }: PageQuery) {
     const [total, rows] = await Promise.all([
       this.prisma.user.count({ where: { role: 'admin' } }),
       this.prisma.user.findMany({
         where: { role: 'admin' },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         select: {
           ...USER_SELECT,
           permissions: { select: { permission: true } },
@@ -34,7 +34,7 @@ export class AdminsService {
     ]);
     return {
       total,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map(({ permissions, ...user }) => ({
         ...user,
         permissions: permissions.map(

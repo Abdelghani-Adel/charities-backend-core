@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { optionalText, pastDay, requiredText } from '../common/fields.js';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import { AbuseReportStatus } from '../generated/prisma/enums.js';
 
 export const REPORT_TYPES = [
@@ -27,6 +27,7 @@ export const reportListSchema = z.object({
   status: z.enum(AbuseReportStatus).optional(),
   type: z.enum(REPORT_TYPES).optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type ReportList = z.infer<typeof reportListSchema>;
 

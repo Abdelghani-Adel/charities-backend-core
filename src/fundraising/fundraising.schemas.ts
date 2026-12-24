@@ -5,7 +5,7 @@ import {
   pastDay,
   requiredText,
 } from '../common/fields.js';
-import { pageParam } from '../common/paging.js';
+import { pageParam, sizeParam } from '../common/paging.js';
 import { FundraisingCaseStatus } from '../generated/prisma/enums.js';
 
 export const CASE_TYPES = [
@@ -60,5 +60,6 @@ export const caseListSchema = z.object({
   status: z.enum(FundraisingCaseStatus).optional(),
   type: z.enum(CASE_TYPES).optional(),
   page: pageParam,
+  size: sizeParam,
 });
 export type CaseList = z.infer<typeof caseListSchema>;

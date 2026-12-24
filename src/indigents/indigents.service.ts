@@ -3,7 +3,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type Actor, can, isCharityRole } from '../auth/actor.js';
 import { AppError } from '../common/errors/app-error.js';
 import { searchWords } from '../common/search-words.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import { nameSearchKey } from '../common/fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ListsService } from '../lists/lists.service.js';
@@ -111,7 +111,7 @@ export function searchFilter(
     districtId,
     typeId,
     served,
-  }: Omit<IndigentSearch, 'page'>,
+  }: Omit<IndigentSearch, 'page' | 'size'>,
 ): Prisma.IndigentWhereInput {
   if (served && !actor.charityId) throw AppError.forbidden();
   return {
@@ -185,7 +185,7 @@ export class IndigentsService {
   /** The registry list, shared by the platform and every charity. */
   async search(
     actor: Actor,
-    { page, distributionId, ...filters }: IndigentSearch,
+    { page, size, distributionId, ...filters }: IndigentSearch,
   ) {
     const where = searchFilter(actor, filters);
     const [total, rows] = await Promise.all([
@@ -193,7 +193,7 @@ export class IndigentsService {
       this.prisma.indigent.findMany({
         where,
         orderBy: [{ searchName: 'asc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         select: ROW,
       }),
     ]);
@@ -206,7 +206,7 @@ export class IndigentsService {
       ));
     return {
       total,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map((row) => ({
         ...toItem(row),
         ...(listed && { listed: listed.has(row.id) }),

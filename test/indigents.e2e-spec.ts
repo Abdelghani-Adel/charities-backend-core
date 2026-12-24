@@ -469,6 +469,37 @@ describe('Indigent registry (e2e)', () => {
     expect(shared.body).toEqual(both.body);
   });
 
+  it('sends lists in pages as long as asked, to print them', async () => {
+    const fullName = `صفحة ${randomUUID().slice(0, 8)}`;
+    for (let i = 0; i < 3; i++)
+      await post('/indigents', reviewer, person({ fullName })).expect(201);
+    const search = async (body: object) =>
+      (await post('/indigents/search', owner, { q: fullName, ...body })).body;
+    const all = await search({ size: 1000 });
+    expect(all).toMatchObject({ total: 3, pageSize: 1000 });
+    expect(all.items).toHaveLength(3);
+    const second = await search({ size: 2, page: 2 });
+    expect(second).toMatchObject({ total: 3, pageSize: 2 });
+    expect(second.items).toEqual([all.items[2]]);
+    await post('/indigents/search', owner, { size: 1001 }).expect(400);
+
+    for (const [path, cookie] of [
+      ['/indigent-requests', superAdmin],
+      ['/abuse-reports', superAdmin],
+      ['/charities', superAdmin],
+      ['/admins', superAdmin],
+      ['/audit-log', superAdmin],
+      ['/fundraising', superAdmin],
+      ['/aid', owner],
+      ['/distributions', owner],
+      [`/charities/${charityId}/users`, owner],
+    ]) {
+      const { body } = await get(`${path}?size=1`, cookie).expect(200);
+      expect(body.pageSize, path).toBe(1);
+      expect(body.items, path).toHaveLength(Math.min(1, body.total));
+    }
+  });
+
   it('looks for % and _ as they are written', async () => {
     const tag = randomUUID().slice(0, 8);
     const name = `نسبة ${tag} 5% أ_ب`;

@@ -4,7 +4,7 @@ import { type Actor, can } from '../auth/actor.js';
 import { visibleReports } from '../auth/policies.js';
 import { AppError } from '../common/errors/app-error.js';
 import { dateRange, instantRange, type Period } from '../common/period.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AbuseReportStatus } from '../generated/prisma/enums.js';
 import {
@@ -88,7 +88,7 @@ export class AbuseService {
 
   async list(
     actor: Actor,
-    { from, indigentId, type, status, page }: ReportList,
+    { from, indigentId, type, status, page, size }: ReportList,
   ) {
     if (from === 'own' && !actor.charityId) throw AppError.forbidden();
     const scope: Prisma.AbuseReportWhereInput = {
@@ -109,7 +109,7 @@ export class AbuseService {
             : { createdAt: queue ? 'asc' : 'desc' },
           { id: 'asc' },
         ],
-        ...paging(page),
+        ...paging(page, size),
         select: ROW,
       }),
     ]);
@@ -118,7 +118,7 @@ export class AbuseService {
       total: status
         ? counts[status]
         : Object.values(counts).reduce((a, b) => a + b, 0),
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map((row) => toItem(actor, row)),
     };
   }

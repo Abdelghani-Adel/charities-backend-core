@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type Actor, can } from '../auth/actor.js';
 import { visibleAid, visibleReports } from '../auth/policies.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import { instantRange } from '../common/period.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -70,7 +70,10 @@ export class AuditLogService {
     });
   }
 
-  async list(actor: Actor, { group, actorId, page, ...period }: AuditQuery) {
+  async list(
+    actor: Actor,
+    { group, actorId, page, size, ...period }: AuditQuery,
+  ) {
     const where: Prisma.AuditLogWhereInput = {
       action: group
         ? { in: [...AUDIT_ACTIONS[group]] }
@@ -83,7 +86,7 @@ export class AuditLogService {
       this.prisma.auditLog.findMany({
         where,
         orderBy: { id: 'desc' },
-        ...paging(page),
+        ...paging(page, size),
         select: ROW,
       }),
     ]);
@@ -94,7 +97,7 @@ export class AuditLogService {
     ]);
     return {
       total,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: entries.map(({ row, before, after }) => {
         const { id, createdAt, action, entityType } = row;
         const subject = subjects(row);

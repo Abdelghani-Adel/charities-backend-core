@@ -5,7 +5,7 @@ import { PasswordService } from '../auth/password.service.js';
 import { assertCanActOnUser, charityScope } from '../auth/policies.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { type PageQuery, paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { PrismaService, type Tx } from '../prisma/prisma.service.js';
@@ -40,7 +40,11 @@ export class UsersService {
     private readonly audit: AuditService,
   ) {}
 
-  async listForCharity(actor: Actor, charityId: string, page: number) {
+  async listForCharity(
+    actor: Actor,
+    charityId: string,
+    { page, size }: PageQuery,
+  ) {
     await this.assertCharityInReach(actor, charityId);
     const [total, items] = await Promise.all([
       this.prisma.user.count({ where: { charityId } }),
@@ -48,11 +52,11 @@ export class UsersService {
         where: { charityId },
         // Enum order puts the owner before employees
         orderBy: [{ role: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         select: USER_SELECT,
       }),
     ]);
-    return { total, pageSize: PAGE_SIZE, items };
+    return { total, pageSize: size, items };
   }
 
   /** Adds an employee: owners to their own charity, platform admins to any (FR-B4). */

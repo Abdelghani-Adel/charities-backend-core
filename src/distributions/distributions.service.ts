@@ -96,7 +96,7 @@ export class DistributionsService {
     });
   }
 
-  async list(actor: Actor, { status, page }: DistributionList) {
+  async list(actor: Actor, { status, page, size }: DistributionList) {
     const charityId = charityOf(actor);
     const [groups, rows] = await Promise.all([
       this.prisma.distribution.groupBy({
@@ -107,7 +107,7 @@ export class DistributionsService {
       this.prisma.distribution.findMany({
         where: { charityId, status },
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-        ...paging(page),
+        ...paging(page, size),
         include: {
           category: { select: { ...NAMED, unitType: true } },
           _count: { select: { people: true } },
@@ -129,7 +129,7 @@ export class DistributionsService {
       total: status
         ? counts[status]
         : counts.open + counts.closed + counts.cancelled,
-      pageSize: PAGE_SIZE,
+      pageSize: size,
       items: rows.map((row) => ({
         id: row.id,
         ...valuesOf(row),

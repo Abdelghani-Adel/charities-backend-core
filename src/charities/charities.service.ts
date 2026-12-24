@@ -4,7 +4,7 @@ import type { Actor } from '../auth/actor.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
 import { searchKey } from '../common/fields.js';
-import { PAGE_SIZE, paging } from '../common/paging.js';
+import { paging } from '../common/paging.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { CharityStatus } from '../generated/prisma/enums.js';
 import { ListsService } from '../lists/lists.service.js';
@@ -38,13 +38,13 @@ export class CharitiesService {
     });
   }
 
-  async list({ q, page }: CharityList) {
+  async list({ q, page, size }: CharityList) {
     const where = q ? { id: { in: await this.matching(q) } } : {};
     const [total, rows] = await Promise.all([
       this.prisma.charity.count({ where }),
-      this.page(where, page),
+      this.page(where, page, size),
     ]);
-    return { total, pageSize: PAGE_SIZE, items: rows };
+    return { total, pageSize: size, items: rows };
   }
 
   /** Compared here, not in SQL, to fold Arabic spellings; a city has tens of charities. */
@@ -62,11 +62,15 @@ export class CharitiesService {
       .map((c) => c.id);
   }
 
-  private async page(where: Prisma.CharityWhereInput, page: number) {
+  private async page(
+    where: Prisma.CharityWhereInput,
+    page: number,
+    size: number,
+  ) {
     const rows = await this.prisma.charity.findMany({
       where,
       orderBy: ORDER,
-      ...paging(page),
+      ...paging(page, size),
       select: {
         id: true,
         nameAr: true,
