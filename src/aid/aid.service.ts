@@ -142,8 +142,7 @@ export class AidService {
     if (!charityId) throw AppError.forbidden();
     const aidDate = fromDay(day);
     const ids = people.map((p) => p.indigentId);
-    const known = await tx.indigent.count({ where: { id: { in: ids } } });
-    if (known !== ids.length) throw AppError.notFound('Indigent');
+    await this.lockPeople(ids, tx);
 
     const similar = await this.similar(
       actor,
@@ -320,6 +319,7 @@ export class AidService {
 
     let { duplicateOverrideReason } = current;
     if (moved) {
+      await this.lockPeople([current.indigentId], tx);
       const days = category.duplicateWindowDays;
       const similar = await this.similar(
         actor,
@@ -351,6 +351,18 @@ export class AidService {
       ),
     ) as Partial<AidValues>;
     return { before: pick(was, changed), after: changed };
+  }
+
+  /**
+   * Aid for the same person is saved one at a time, or two saves at the same
+   * moment would each miss the other in the duplicate check. In one order, so
+   * two lists with the same people never wait for each other.
+   */
+  private async lockPeople(ids: string[], tx: Tx) {
+    const known = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM indigents WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+    if (known.length !== ids.length) throw AppError.notFound('Indigent');
   }
 
   private async apply(id: string, { before, after }: AidChange, tx: Tx) {
