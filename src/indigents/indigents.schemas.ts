@@ -3,8 +3,8 @@ import { correctAidSchema } from '../aid/aid.schemas.js';
 import { pageParam } from '../common/paging.js';
 import {
   optionalText,
+  nameSearchKey,
   requiredText,
-  searchKey,
   toLatinDigits,
 } from '../common/fields.js';
 import {
@@ -149,7 +149,7 @@ export function toIndigentData(input: IndigentInput) {
   return {
     ...columns,
     phones: [...new Set(input.phones)],
-    searchName: searchKey(input.fullName),
+    searchName: nameSearchKey(input.fullName),
     ...fromNationalId(input.nationalId),
   };
 }
@@ -160,7 +160,7 @@ export function toChangedData(changes: IndigentChanges) {
   const { fullName, nationalId } = columns;
   return {
     ...columns,
-    ...(fullName && { searchName: searchKey(fullName) }),
+    ...(fullName && { searchName: nameSearchKey(fullName) }),
     ...(nationalId && fromNationalId(nationalId)),
   };
 }

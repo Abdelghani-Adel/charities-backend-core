@@ -17,6 +17,10 @@ export const searchKey = (value: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** searchKey for people's names: "عبد الله" and "عبدالله" are the same name. */
+export const nameSearchKey = (value: string) =>
+  searchKey(value).replace(/(^| )عبد (?=\S)/g, '$1عبد');
+
 const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
 
 /** Building blocks shared by request schemas. Optional ones turn '' into null and keep undefined. */
