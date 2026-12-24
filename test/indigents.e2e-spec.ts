@@ -387,6 +387,20 @@ describe('Indigent registry (e2e)', () => {
     );
   });
 
+  it('knows a phone however its country code is typed', async () => {
+    const local = newPhone();
+    for (const phone of [`20${local.slice(1)}`, `+20 ${local.slice(1)}`]) {
+      const known = person({ phones: [phone] });
+      await post('/indigents', reviewer, known).expect(201);
+      for (const q of [local, phone]) {
+        const found = await post('/indigents/search', owner, { q }).expect(200);
+        expect(
+          found.body.items.map((i: { nationalId: string }) => i.nationalId),
+        ).toContain(known.nationalId);
+      }
+    }
+  });
+
   it('finds people by any spelling and filter, for charities too', async () => {
     const tag = randomUUID().slice(0, 8);
     const body = person({ fullName: `أسماء ${tag} مصطفى` });
