@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { pageParam } from '../common/paging.js';
-import { optionalText, pastDay, requiredText } from '../common/fields.js';
+import {
+  amount,
+  optionalText,
+  pastDay,
+  requiredText,
+} from '../common/fields.js';
 import { AidStatus, AidVisibility } from '../generated/prisma/enums.js';
 
 const aidSchema = z.object({
   categoryId: z.uuid(),
   /** For each person, not a total to split: EGP or a count, as the category is measured */
-  value: z.number().min(0.01).max(9_999_999),
+  value: amount(0.01, 9_999_999),
   description: optionalText(300),
   notes: optionalText(1000),
   aidDate: pastDay,

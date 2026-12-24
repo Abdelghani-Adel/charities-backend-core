@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { optionalText, pastDay, requiredText } from '../common/fields.js';
+import {
+  amount,
+  optionalText,
+  pastDay,
+  requiredText,
+} from '../common/fields.js';
 import { pageParam } from '../common/paging.js';
 import { FundraisingCaseStatus } from '../generated/prisma/enums.js';
 
@@ -15,7 +20,7 @@ export const caseSchema = z.object({
   title: requiredText(120),
   caseType: z.enum(CASE_TYPES),
   /** EGP */
-  targetAmount: z.number().min(1).max(99_999_999),
+  targetAmount: amount(1, 99_999_999),
   /** The service refuses a new one in the past */
   deadline: z.iso
     .date()
@@ -40,7 +45,7 @@ export const contributionSchema = z.object({
   source: z.enum(['charity', 'donor']),
   /** The donor, when they agree to be named */
   sourceName: optionalText(120),
-  amount: z.number().min(0.01).max(99_999_999),
+  amount: amount(0.01, 99_999_999),
   contributionDate: pastDay,
   notes: optionalText(500),
 });

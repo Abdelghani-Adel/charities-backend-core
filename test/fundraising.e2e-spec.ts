@@ -96,6 +96,7 @@ describe('Fundraising cases (e2e)', () => {
     for (const cookie of [employee, admin])
       await send('post', '', cookie, body, 403);
     await send('post', '', owner, { ...body, targetAmount: 0 }, 400);
+    await send('post', '', owner, { ...body, targetAmount: 999.995 }, 400);
     await send('post', '', owner, { ...body, deadline: '2026-01-01' }, 400);
     const id = await open({ deadline: today() });
     for (const cookie of [owner, other, admin])

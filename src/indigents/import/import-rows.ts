@@ -163,7 +163,7 @@ function checkRow(
       : null,
     dependentsCount: toNumber(text('dependentsCount')),
     occupation: text('occupation'),
-    monthlyIncome: toNumber(text('monthlyIncome')),
+    monthlyIncome: rounded(toNumber(text('monthlyIncome'))),
     healthConditions: text('healthConditions'),
     needsDescription: text('needsDescription'),
   });
@@ -181,6 +181,10 @@ function checkRow(
     ),
   };
 }
+
+/** A calculated cell can hold more decimals than money has. */
+const rounded = (value: number | null) =>
+  value && Math.round(value * 100) / 100;
 
 /** Empty is null; anything else that is not a number becomes NaN, which the schema refuses. */
 function toNumber(text: string) {
