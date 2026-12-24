@@ -29,6 +29,7 @@ export const normalizePhone = (value: string) =>
   toLatinDigits(value)
     .replace(/[\s()-]/g, '')
     .replace(/^(\+|00)20/, '0')
+    .replace(/^20(1[0125]\d{8})$/, '0$1') // the country code without its plus
     .replace(/^0*(1[0125]\d{8})$/, '0$1');
 
 const phones = z.array(
