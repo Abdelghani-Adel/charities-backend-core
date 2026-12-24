@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   type TestApp,
   createCharity,
@@ -194,5 +194,69 @@ describe('Managed lists and admins (e2e)', () => {
     await put(`/admins/${employee.id}/permissions`, superAdmin, {
       permissions: ['lists.manage'],
     }).expect(404);
+  });
+
+  it('keeps the unit of a category once aid or a distribution uses it', async () => {
+    const { id: charityId } = await createCharity(t.prisma);
+    const user = await createUser(t.prisma, {
+      role: 'charity_owner',
+      charityId,
+    });
+    const category = async () => {
+      const body = {
+        nameAr: `فئة ${randomUUID()}`,
+        unitType: 'money',
+        duplicateWindowDays: 14,
+      };
+      const res = await post('/lists/aid-categories', manager, body);
+      const id = res.body.id as string;
+      return {
+        id,
+        save: (changes: object) =>
+          put(`/lists/aid-categories/${id}`, manager, { ...body, ...changes }),
+      };
+    };
+    const quantity = { unitType: 'quantity' };
+
+    const free = await category();
+    await free.save(quantity).expect(204);
+
+    const given = await category();
+    const person = await t.prisma.indigent.create({
+      data: {
+        nationalId: String(randomInt(1e13, 9e13)),
+        fullName: 'سعيد',
+        searchName: 'سعيد',
+        birthDate: new Date('1978-11-02'),
+        gender: 'male',
+      },
+    });
+    await t.prisma.aid.create({
+      data: {
+        indigentId: person.id,
+        charityId,
+        categoryId: given.id,
+        amount: 300,
+        aidDate: new Date('2026-01-05'),
+        recordedById: user.id,
+      },
+    });
+    const planned = await category();
+    await t.prisma.distribution.create({
+      data: {
+        name: 'توزيع',
+        date: new Date('2026-01-05'),
+        charityId,
+        categoryId: planned.id,
+        value: 100,
+        createdById: user.id,
+      },
+    });
+    for (const used of [given, planned]) {
+      const res = await used.save(quantity).expect(409);
+      expect(res.body.details).toEqual({ field: 'unitType' });
+      // Everything else can still change
+      await used.save({ duplicateWindowDays: 60 }).expect(204);
+    }
   });
 });
