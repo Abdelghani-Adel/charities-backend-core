@@ -88,6 +88,8 @@ const toItem = <T extends { birthDate: Date; types: { type: unknown }[] }>(
 /** Finds people by part of a name, the start of a National ID, or a phone. */
 export function matchesText(q: string): Prisma.IndigentWhereInput {
   if (!q) return {};
+  // The database reads these as wildcards
+  q = q.replace(/[\\%_]/g, '\\$&');
   const digits = normalizePhone(q);
   return {
     OR: [
