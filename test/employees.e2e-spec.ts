@@ -203,7 +203,15 @@ describe('Charity employees (e2e)', () => {
   });
 
   describe('permissions of one employee', () => {
-    const ALL = ['fundraising.manage', 'distributions.manage'];
+    const USUAL = [
+      'indigents.search',
+      'indigents.request',
+      'aid.record',
+      'abuse.report',
+      'fundraising.contribute',
+      'reports.view_own',
+    ];
+    const ALL = [...USUAL, 'fundraising.manage', 'distributions.manage'];
     const grant = (id: string, cookie: string, permissions: string[]) =>
       send('put', `/users/${id}/permissions`, cookie, { permissions });
     const permissionsOf = async (cookie: string): Promise<string[]> =>
@@ -253,10 +261,11 @@ describe('Charity employees (e2e)', () => {
         ]),
       );
       expect(listed.get(employee.id)).toEqual(ALL.toSorted());
-      expect(listed.get(colleague.id)).toEqual([]);
+      expect(listed.get(colleague.id)).toEqual(USUAL.toSorted());
       expect(listed.get(owner.id)).toEqual([]);
 
-      await grant(employee.id, cookie, ['fundraising.manage']).expect(204);
+      const fewer = [...USUAL, 'fundraising.manage'];
+      await grant(employee.id, cookie, fewer).expect(204);
       await send('post', '/distributions', theirs, body).expect(403);
       expect(await permissionsOf(theirs)).toContain('fundraising.manage');
 
@@ -266,8 +275,103 @@ describe('Charity employees (e2e)', () => {
       });
       expect(entries.map((e) => [e.actorId, e.after])).toEqual([
         [owner.id, { permissions: ALL.toSorted() }],
-        [owner.id, { permissions: ['fundraising.manage'] }],
+        [owner.id, { permissions: fewer.toSorted() }],
       ]);
+    });
+
+    it('switches off what every employee can do', async () => {
+      const { cookie, employee, theirs, colleague } = await withEmployees();
+      const ask = (method: 'get' | 'post', path: string, body?: object) =>
+        send(method, path, theirs, body);
+      const without = (...off: string[]) =>
+        grant(
+          employee.id,
+          cookie,
+          USUAL.filter((p) => !off.includes(p)),
+        ).expect(204);
+
+      // Refused for the empty body, not for the permission
+      await ask('post', '/abuse-reports', {}).expect(400);
+      await without('abuse.report');
+      await ask('post', '/abuse-reports', {}).expect(403);
+
+      await ask('post', '/indigent-requests', {}).expect(400);
+      await ask('post', '/indigent-requests/edit', {}).expect(400);
+      await without('indigents.request');
+      await ask('post', '/abuse-reports', {}).expect(400);
+      await ask('post', '/indigent-requests', {}).expect(403);
+      await ask('post', '/indigent-requests/edit', {}).expect(403);
+      await ask('get', '/indigent-requests').expect(200);
+
+      await ask('get', '/reports/charity').expect(200);
+      await without('reports.view_own');
+      for (const part of ['', '/people', '/records'])
+        await ask('get', `/reports/charity${part}`).expect(403);
+
+      await without('aid.record');
+      await ask('get', '/aid').expect(403);
+      expect((await ask('get', '/dashboard/charity').expect(200)).body).toEqual(
+        {
+          people: null,
+          aidThisMonth: null,
+          latestAid: null,
+          requests: { pending: 0, toComplete: 0 },
+          openCases: expect.any(Number),
+        },
+      );
+
+      await grant(employee.id, cookie, []).expect(204);
+      expect(await permissionsOf(theirs)).toEqual([]);
+      for (const path of ['/indigents', '/fundraising', '/abuse-reports'])
+        await ask('get', path).expect(403);
+      expect(
+        Object.values(
+          (await ask('get', '/dashboard/charity').expect(200)).body,
+        ).every((part) => part === null),
+      ).toBe(true);
+      await ask('get', '/notifications').expect(200);
+
+      await grant(employee.id, cookie, USUAL).expect(204);
+      expect(await permissionsOf(theirs)).toEqual(USUAL.toSorted());
+      const other = await login(t, colleague.username);
+      expect(await permissionsOf(other)).toEqual(USUAL.toSorted());
+    });
+
+    it('refuses a permission without the one it needs', async () => {
+      const { cookie, employee } = await withEmployees();
+      for (const alone of [
+        ['abuse.report'],
+        ['indigents.search', 'distributions.manage'],
+      ])
+        await grant(employee.id, cookie, alone).expect(400);
+    });
+
+    it('can be chosen for a new employee', async () => {
+      const { cookie, users } = await ownerOfNewCharity();
+      const added = async (permissions?: string[]) => {
+        const { id } = (
+          await send('post', users, cookie, {
+            ...newEmployee(),
+            permissions,
+          }).expect(201)
+        ).body;
+        const { items } = (await send('get', users, cookie).expect(200)).body;
+        return items
+          .find((u: { id: string }) => u.id === id)
+          .permissions.toSorted();
+      };
+      expect(await added()).toEqual(USUAL.toSorted());
+      expect(await added(['indigents.search'])).toEqual(['indigents.search']);
+      expect(await added(ALL)).toEqual(ALL.toSorted());
+
+      const admin = await createUser(t.prisma, {
+        role: 'admin',
+        grants: ['charities_manage'],
+      });
+      await send('post', users, await login(t, admin.username), {
+        ...newEmployee(),
+        permissions: ALL,
+      }).expect(403);
     });
 
     it('never hands over the accounts or anything of the platform', async () => {
@@ -280,7 +384,7 @@ describe('Charity employees (e2e)', () => {
         'charities.manage',
         'reports.view_all',
       ])
-        await grant(employee.id, cookie, [permission]).expect(400);
+        await grant(employee.id, cookie, [...ALL, permission]).expect(400);
 
       await grant(employee.id, cookie, ALL).expect(204);
       await send('get', users, theirs).expect(403);

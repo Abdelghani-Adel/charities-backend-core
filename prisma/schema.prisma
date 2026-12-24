@@ -37,6 +37,16 @@ enum AdminPermissionKey {
   distributions_manage @map("distributions.manage")
 }
 
+/// What every charity employee may do until it is switched off for them
+enum EmployeeDefaultKey {
+  indigents_search       @map("indigents.search")
+  indigents_request      @map("indigents.request")
+  aid_record             @map("aid.record")
+  abuse_report           @map("abuse.report")
+  fundraising_contribute @map("fundraising.contribute")
+  reports_view_own       @map("reports.view_own")
+}
+
 enum Language {
   ar
   en
@@ -60,6 +70,10 @@ model User {
   createdById        String?   @map("created_by") @db.Uuid
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  /// Of an employee: the usual permissions switched off for them. What they
+  /// have beyond the usual is in AdminPermission.
+  withheldPermissions EmployeeDefaultKey[] @default([]) @map("withheld_permissions")
 
   charity            Charity?             @relation("CharityUsers", fields: [charityId], references: [id])
   createdBy          User?                @relation("UserCreatedBy", fields: [createdById], references: [id])

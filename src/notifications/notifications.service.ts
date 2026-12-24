@@ -199,6 +199,8 @@ export class NotificationsService {
     actor: Actor,
     rows: { type: string; entityId: string }[],
   ) {
+    // All of it is about people of the registry
+    if (!can(actor, 'indigents.search')) return new Map<string, Subject>();
     const ids = (entity: (typeof ENTITY)[NotificationType]) => ({
       in: rows
         .filter((row) => ENTITY[row.type as NotificationType] === entity)

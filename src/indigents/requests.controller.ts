@@ -51,6 +51,7 @@ export class RequestsController {
     return this.requests.get(actor, id);
   }
 
+  @RequirePermission('indigents.request')
   @Post()
   submit(
     @CurrentActor() actor: Actor,
@@ -59,6 +60,7 @@ export class RequestsController {
     return this.requests.submit(actor, body);
   }
 
+  @RequirePermission('indigents.request')
   @Put(':id')
   @HttpCode(204)
   async resubmit(
@@ -69,6 +71,7 @@ export class RequestsController {
     await this.requests.resubmit(actor, id, body);
   }
 
+  @RequirePermission('indigents.request')
   @Post('edit')
   submitEdit(
     @CurrentActor() actor: Actor,
@@ -77,6 +80,7 @@ export class RequestsController {
     return this.requests.submitEdit(actor, body);
   }
 
+  @RequirePermission('indigents.request')
   @Put(':id/edit')
   @HttpCode(204)
   async resubmitEdit(

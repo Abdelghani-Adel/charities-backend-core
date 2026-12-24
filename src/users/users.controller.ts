@@ -15,8 +15,8 @@ import {
   RequirePermission,
 } from '../auth/decorators.js';
 import { PASSWORD_MAX_LENGTH } from '../auth/password.service.js';
-import { EMPLOYEE_GRANTABLE } from '../auth/permissions.js';
 import { idParam, phone, requiredText } from '../common/fields.js';
+import { employeePermissionsSchema } from './users.schemas.js';
 import { UsersService } from './users.service.js';
 
 const resetPasswordSchema = z.object({
@@ -26,12 +26,6 @@ const resetPasswordSchema = z.object({
 const updateUserSchema = z
   .object({ fullName: requiredText(200), phone })
   .partial();
-
-const employeePermissionsSchema = z.object({
-  permissions: z
-    .array(z.enum(EMPLOYEE_GRANTABLE))
-    .transform((list) => [...new Set(list)]),
-});
 
 /** Actions on someone else's account. Who may act on whom: auth/policies.ts. */
 @Controller('users')

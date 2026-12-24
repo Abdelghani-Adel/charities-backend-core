@@ -4,7 +4,7 @@ import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import { type PageQuery, pageSchema } from '../common/paging.js';
-import { newUserSchema } from './users.schemas.js';
+import { newEmployeeSchema } from './users.schemas.js';
 import { UsersService } from './users.service.js';
 
 /** Accounts of one charity (UC-11), for its owner and for admins who manage charities. */
@@ -26,7 +26,8 @@ export class CharityUsersController {
   create(
     @CurrentActor() actor: Actor,
     @Param('charityId', { schema: idParam }) charityId: string,
-    @Body({ schema: newUserSchema }) body: z.infer<typeof newUserSchema>,
+    @Body({ schema: newEmployeeSchema })
+    body: z.infer<typeof newEmployeeSchema>,
   ) {
     return this.users.createEmployee(actor, charityId, body);
   }

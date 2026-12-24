@@ -2,7 +2,11 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { AbuseService } from '../abuse/abuse.service.js';
 import { AidService } from '../aid/aid.service.js';
 import type { Actor } from '../auth/actor.js';
-import { CurrentActor, RequirePermission } from '../auth/decorators.js';
+import {
+  Authenticated,
+  CurrentActor,
+  RequirePermission,
+} from '../auth/decorators.js';
 import { idParam } from '../common/fields.js';
 import { FundraisingService } from '../fundraising/fundraising.service.js';
 import { FiguresService } from './figures.service.js';
@@ -53,8 +57,8 @@ export class ReportsController {
     return { aid, reports, cases };
   }
 
-  /** aid.record is held by charity users only, so these are about their own charity. */
-  @RequirePermission('aid.record')
+  /** reports.view_own is held by charity users only, so these are about their own charity. */
+  @RequirePermission('reports.view_own')
   @Get('reports/charity')
   charity(
     @CurrentActor() actor: Actor,
@@ -63,7 +67,7 @@ export class ReportsController {
     return this.reports.charitySummary(actor, query);
   }
 
-  @RequirePermission('aid.record')
+  @RequirePermission('reports.view_own')
   @Get('reports/charity/people')
   charityPeople(
     @CurrentActor() actor: Actor,
@@ -72,7 +76,7 @@ export class ReportsController {
     return this.reports.charityPeople(actor, query);
   }
 
-  @RequirePermission('aid.record')
+  @RequirePermission('reports.view_own')
   @Get('reports/charity/records')
   charityRecords(
     @CurrentActor() actor: Actor,
@@ -124,7 +128,8 @@ export class ReportsController {
     return this.reports.charityNames();
   }
 
-  @RequirePermission('aid.record')
+  /** For every charity user, whatever is switched off; the service leaves that out. */
+  @Authenticated()
   @Get('dashboard/charity')
   charityDashboard(@CurrentActor() actor: Actor) {
     return this.figures.charityDashboard(actor);

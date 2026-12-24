@@ -1,6 +1,9 @@
-import type { AdminPermissionKey } from '../generated/prisma/enums.js';
 import {
-  EMPLOYEE_GRANTABLE,
+  type AdminPermissionKey,
+  EmployeeDefaultKey,
+} from '../generated/prisma/enums.js';
+import {
+  EMPLOYEE_PERMISSIONS,
   effectivePermissions,
   type Permission,
 } from './permissions.js';
@@ -59,6 +62,14 @@ const matrix: Array<
   [
     'indigents.import',
     { super: true, admin: false, owner: false, employee: false },
+  ],
+  [
+    'indigents.request',
+    { super: false, admin: false, owner: true, employee: true },
+  ],
+  [
+    'reports.view_own',
+    { super: false, admin: false, owner: true, employee: true },
   ],
   ['aid.record', { super: false, admin: false, owner: true, employee: true }],
   ['abuse.report', { super: false, admin: false, owner: true, employee: true }],
@@ -128,20 +139,27 @@ describe('effectivePermissions', () => {
     expect(extra(['users_reset_password', 'charities_manage'])).toEqual([]);
   });
 
-  it('leaves an owner nothing else to hand over but the accounts', () => {
-    const employee = effectivePermissions('charity_employee');
-    const ownerOnly = [...effectivePermissions('charity_owner')].filter(
-      (p) => !employee.has(p),
+  it('lets everything an owner has be switched for an employee but the accounts', () => {
+    const accounts = [
+      'charity.employees.grant',
+      'charity.employees.manage',
+      // No page or endpoint uses it yet
+      'charity.profile.manage',
+      'users.reset_password',
+    ];
+    expect([...effectivePermissions('charity_owner')].toSorted()).toEqual(
+      [...EMPLOYEE_PERMISSIONS, ...accounts].toSorted(),
     );
-    expect(ownerOnly.toSorted()).toEqual(
-      [
-        ...EMPLOYEE_GRANTABLE,
-        'charity.employees.grant',
-        'charity.employees.manage',
-        // No page or endpoint uses it yet
-        'charity.profile.manage',
-        'users.reset_password',
-      ].toSorted(),
+    const all = Object.values(EmployeeDefaultKey);
+    expect(effectivePermissions('charity_employee', [], all).size).toBe(0);
+    expect(
+      effectivePermissions('charity_employee', [], ['abuse_report']).has(
+        'abuse.report',
+      ),
+    ).toBe(false);
+    // Only employees have switches
+    expect(effectivePermissions('charity_owner', [], all)).toEqual(
+      effectivePermissions('charity_owner'),
     );
   });
 

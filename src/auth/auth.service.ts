@@ -150,6 +150,7 @@ export class AuthService {
         ...effectivePermissions(
           user.role,
           user.permissions.map((p) => p.permission),
+          user.withheldPermissions,
         ),
       ].sort(),
       mustChangePassword: user.mustChangePassword,

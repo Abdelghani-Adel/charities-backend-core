@@ -68,6 +68,7 @@ export class AccessGuard implements CanActivate {
       permissions: effectivePermissions(
         user.role,
         user.permissions.map((p) => p.permission),
+        user.withheldPermissions,
       ),
     };
     req.actor = actor;

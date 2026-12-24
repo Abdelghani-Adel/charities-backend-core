@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
-import type { Actor } from '../auth/actor.js';
+import { type Actor, can } from '../auth/actor.js';
 import { PasswordService } from '../auth/password.service.js';
 import {
-  type EmployeeGrantable,
+  EMPLOYEE_PERMISSIONS,
+  type EmployeePermission,
+  effectivePermissions,
   GRANT_TO_PERMISSION,
   type GrantablePermission,
   grantFor,
+  isEmployeeExtra,
+  type Permission,
+  withheldFor,
 } from '../auth/permissions.js';
 import { assertCanActOnUser, charityScope } from '../auth/policies.js';
 import { SessionService } from '../auth/session.service.js';
@@ -27,6 +32,25 @@ export const USER_SELECT = {
   mustChangePassword: true,
   lastLoginAt: true,
 } satisfies Prisma.UserSelect;
+
+const HELD_SELECT = {
+  role: true,
+  permissions: { select: { permission: true } },
+  withheldPermissions: true,
+} satisfies Prisma.UserSelect;
+
+/** What is switched on for an employee; nothing for others, who have no switches. */
+const chosenFor = (
+  user: Prisma.UserGetPayload<{ select: typeof HELD_SELECT }>,
+): EmployeePermission[] => {
+  if (user.role !== 'charity_employee') return [];
+  const held = effectivePermissions(
+    user.role,
+    user.permissions.map((p) => p.permission),
+    user.withheldPermissions,
+  );
+  return EMPLOYEE_PERMISSIONS.filter((p) => held.has(p));
+};
 
 export interface NewUser {
   fullName: string;
@@ -61,16 +85,16 @@ export class UsersService {
         ...paging(page, size),
         select: {
           ...USER_SELECT,
-          permissions: { select: { permission: true } },
+          ...HELD_SELECT,
         },
       }),
     ]);
     return {
       total,
       pageSize: size,
-      items: rows.map(({ permissions, ...user }) => ({
+      items: rows.map(({ permissions, withheldPermissions, ...user }) => ({
         ...user,
-        permissions: permissions.map((p) => GRANT_TO_PERMISSION[p.permission]),
+        permissions: chosenFor({ ...user, permissions, withheldPermissions }),
       })),
     };
   }
@@ -79,15 +103,24 @@ export class UsersService {
   async createEmployee(
     actor: Actor,
     charityId: string,
-    input: Omit<NewUser, 'role' | 'charityId'>,
+    {
+      permissions,
+      ...input
+    }: Omit<NewUser, 'role' | 'charityId'> & {
+      permissions?: EmployeePermission[];
+    },
   ) {
     await this.assertCharityInReach(actor, charityId);
+    if (permissions && !can(actor, 'charity.employees.grant'))
+      throw AppError.forbidden();
     return this.prisma.$transaction(async (tx) => {
       const user = await this.create(
         actor,
         { ...input, role: 'charity_employee', charityId },
         tx,
       );
+      if (permissions)
+        await this.choosePermissions(actor, user.id, permissions, tx);
       return { id: user.id };
     });
   }
@@ -207,20 +240,48 @@ export class UsersService {
     });
   }
 
-  /** What an employee may do beyond every employee. Applies from their next request. */
+  /** All that an employee may do. Applies from their next request. */
   async setEmployeePermissions(
     actor: Actor,
     id: string,
-    permissions: EmployeeGrantable[],
+    permissions: EmployeePermission[],
   ) {
     assertCanActOnUser(actor, await this.findTarget(id), 'grant');
     await this.prisma.$transaction((tx) =>
-      this.replacePermissions(actor, id, permissions, tx),
+      this.choosePermissions(actor, id, permissions, tx),
     );
   }
 
-  /** Makes these the grants of a user. The caller checks who may grant what to whom. */
+  private async choosePermissions(
+    actor: Actor,
+    id: string,
+    permissions: EmployeePermission[],
+    tx: Tx,
+  ) {
+    const before = chosenFor(
+      await tx.user.findUniqueOrThrow({ where: { id }, select: HELD_SELECT }),
+    );
+    await tx.user.update({
+      where: { id },
+      data: { withheldPermissions: withheldFor(permissions) },
+    });
+    await this.storeGrants(actor, id, permissions.filter(isEmployeeExtra), tx);
+    await this.recordPermissions(id, before, permissions, tx);
+  }
+
+  /** Makes these the grants of an admin. The caller checks who may do it. */
   async replacePermissions(
+    actor: Actor,
+    userId: string,
+    permissions: GrantablePermission[],
+    tx: Tx,
+  ) {
+    const before = await this.storeGrants(actor, userId, permissions, tx);
+    await this.recordPermissions(userId, before, permissions, tx);
+  }
+
+  /** Returns what they were before. */
+  private async storeGrants(
     actor: Actor,
     userId: string,
     permissions: GrantablePermission[],
@@ -230,7 +291,6 @@ export class UsersService {
     const before = held.map((p) => GRANT_TO_PERMISSION[p.permission]);
     const added = permissions.filter((p) => !before.includes(p));
     const removed = before.filter((p) => !permissions.includes(p));
-    if (!added.length && !removed.length) return;
 
     await tx.adminPermission.deleteMany({
       where: { userId, permission: { in: removed.map(grantFor) } },
@@ -242,13 +302,27 @@ export class UsersService {
         grantedById: actor.id,
       })),
     });
+    return before;
+  }
+
+  private async recordPermissions(
+    userId: string,
+    before: Permission[],
+    after: Permission[],
+    tx: Tx,
+  ) {
+    if (
+      before.length === after.length &&
+      before.every((p) => after.includes(p))
+    )
+      return;
     await this.audit.record(
       {
         action: 'user.permissions_changed',
         entityType: 'user',
         entityId: userId,
         before: { permissions: before.toSorted() },
-        after: { permissions: permissions.toSorted() },
+        after: { permissions: after.toSorted() },
       },
       tx,
     );

@@ -25,37 +25,52 @@ export class FiguresService {
     private readonly requests: RequestsService,
   ) {}
 
+  /** Null for what the reader's permissions do not cover. */
   async charityDashboard(actor: Actor) {
+    if (!isCharityRole(actor.role)) throw AppError.forbidden();
+    const aid = can(actor, 'aid.record');
+    const registry = can(actor, 'indigents.search');
     const own = ownAid(actor);
     const [people, aidThisMonth, latestAid, requests, openCases] =
       await Promise.all([
-        this.prisma.indigent.count({ where: { aid: { some: own } } }),
-        this.prisma.aid.count({ where: { ...own, aidDate: thisMonth() } }),
-        this.prisma.aid.findMany({
-          where: own,
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: LATEST,
-          select: {
-            id: true,
-            createdAt: true,
-            amount: true,
-            visibility: true,
-            category: { select: NAMED },
-            indigent: { select: { id: true, fullName: true } },
-            recordedBy: { select: { fullName: true } },
-          },
-        }),
-        this.requests.open(actor),
-        this.prisma.fundraisingCase.count({ where: { status: 'open' } }),
+        aid
+          ? this.prisma.indigent.count({ where: { aid: { some: own } } })
+          : null,
+        aid
+          ? this.prisma.aid.count({ where: { ...own, aidDate: thisMonth() } })
+          : null,
+        aid
+          ? this.prisma.aid.findMany({
+              where: own,
+              orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+              take: LATEST,
+              select: {
+                id: true,
+                createdAt: true,
+                amount: true,
+                visibility: true,
+                category: { select: NAMED },
+                indigent: { select: { id: true, fullName: true } },
+                recordedBy: { select: { fullName: true } },
+              },
+            })
+          : null,
+        aid || can(actor, 'indigents.request')
+          ? this.requests.open(actor)
+          : null,
+        registry
+          ? this.prisma.fundraisingCase.count({ where: { status: 'open' } })
+          : null,
       ]);
     return {
       people,
       aidThisMonth,
-      latestAid: latestAid.map(({ amount, recordedBy, ...row }) => ({
-        ...row,
-        amount: amount?.toNumber() ?? null,
-        recordedBy: recordedBy.fullName,
-      })),
+      latestAid:
+        latestAid?.map(({ amount, recordedBy, ...row }) => ({
+          ...row,
+          amount: amount?.toNumber() ?? null,
+          recordedBy: recordedBy.fullName,
+        })) ?? null,
       requests,
       /** Of every charity, since all of them may contribute */
       openCases,
