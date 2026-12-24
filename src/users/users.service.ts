@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
 import { PasswordService } from '../auth/password.service.js';
+import {
+  type EmployeeGrantable,
+  GRANT_TO_PERMISSION,
+  type GrantablePermission,
+  grantFor,
+} from '../auth/permissions.js';
 import { assertCanActOnUser, charityScope } from '../auth/policies.js';
 import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../common/errors/app-error.js';
@@ -46,17 +52,27 @@ export class UsersService {
     { page, size }: PageQuery,
   ) {
     await this.assertCharityInReach(actor, charityId);
-    const [total, items] = await Promise.all([
+    const [total, rows] = await Promise.all([
       this.prisma.user.count({ where: { charityId } }),
       this.prisma.user.findMany({
         where: { charityId },
         // Enum order puts the owner before employees
         orderBy: [{ role: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         ...paging(page, size),
-        select: USER_SELECT,
+        select: {
+          ...USER_SELECT,
+          permissions: { select: { permission: true } },
+        },
       }),
     ]);
-    return { total, pageSize: size, items };
+    return {
+      total,
+      pageSize: size,
+      items: rows.map(({ permissions, ...user }) => ({
+        ...user,
+        permissions: permissions.map((p) => GRANT_TO_PERMISSION[p.permission]),
+      })),
+    };
   }
 
   /** Adds an employee: owners to their own charity, platform admins to any (FR-B4). */
@@ -189,6 +205,53 @@ export class UsersService {
         tx,
       );
     });
+  }
+
+  /** What an employee may do beyond every employee. Applies from their next request. */
+  async setEmployeePermissions(
+    actor: Actor,
+    id: string,
+    permissions: EmployeeGrantable[],
+  ) {
+    assertCanActOnUser(actor, await this.findTarget(id), 'grant');
+    await this.prisma.$transaction((tx) =>
+      this.replacePermissions(actor, id, permissions, tx),
+    );
+  }
+
+  /** Makes these the grants of a user. The caller checks who may grant what to whom. */
+  async replacePermissions(
+    actor: Actor,
+    userId: string,
+    permissions: GrantablePermission[],
+    tx: Tx,
+  ) {
+    const held = await tx.adminPermission.findMany({ where: { userId } });
+    const before = held.map((p) => GRANT_TO_PERMISSION[p.permission]);
+    const added = permissions.filter((p) => !before.includes(p));
+    const removed = before.filter((p) => !permissions.includes(p));
+    if (!added.length && !removed.length) return;
+
+    await tx.adminPermission.deleteMany({
+      where: { userId, permission: { in: removed.map(grantFor) } },
+    });
+    await tx.adminPermission.createMany({
+      data: added.map((p) => ({
+        userId,
+        permission: grantFor(p),
+        grantedById: actor.id,
+      })),
+    });
+    await this.audit.record(
+      {
+        action: 'user.permissions_changed',
+        entityType: 'user',
+        entityId: userId,
+        before: { permissions: before.toSorted() },
+        after: { permissions: permissions.toSorted() },
+      },
+      tx,
+    );
   }
 
   /** Another charity looks the same as one that does not exist. */

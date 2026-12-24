@@ -67,7 +67,13 @@ export interface UserTarget {
   charityId: string | null;
 }
 
-export type UserAction = 'edit' | 'reset_password' | 'deactivate' | 'activate';
+export type UserAction =
+  | 'edit'
+  | 'reset_password'
+  | 'deactivate'
+  | 'activate'
+  /** Change what an employee was granted */
+  | 'grant';
 
 /**
  * Who may act on whom (plan: "Who may act on whom"):
@@ -77,6 +83,8 @@ export type UserAction = 'edit' | 'reset_password' | 'deactivate' | 'activate';
  *   (de)activate them with charities.manage;
  * - an owner edits, (de)activates and resets passwords of employees of their own
  *   charity, nothing else;
+ * - with charity.employees.grant (owners, the super admin) they also choose what
+ *   an employee may do; admins get theirs through /admins;
  * - nobody deactivates themselves.
  */
 export function canActOnUser(
@@ -86,6 +94,12 @@ export function canActOnUser(
 ): boolean {
   const self = actor.id === target.id;
   if (self && (action === 'deactivate' || action === 'activate')) return false;
+  if (
+    action === 'grant' &&
+    (target.role !== 'charity_employee' ||
+      !can(actor, 'charity.employees.grant'))
+  )
+    return false;
 
   if (target.role === 'super_admin') {
     return (

@@ -1,4 +1,12 @@
-import { Body, Controller, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { z } from 'zod';
 import type { Actor } from '../auth/actor.js';
 import {
@@ -7,6 +15,7 @@ import {
   RequirePermission,
 } from '../auth/decorators.js';
 import { PASSWORD_MAX_LENGTH } from '../auth/password.service.js';
+import { EMPLOYEE_GRANTABLE } from '../auth/permissions.js';
 import { idParam, phone, requiredText } from '../common/fields.js';
 import { UsersService } from './users.service.js';
 
@@ -17,6 +26,12 @@ const resetPasswordSchema = z.object({
 const updateUserSchema = z
   .object({ fullName: requiredText(200), phone })
   .partial();
+
+const employeePermissionsSchema = z.object({
+  permissions: z
+    .array(z.enum(EMPLOYEE_GRANTABLE))
+    .transform((list) => [...new Set(list)]),
+});
 
 /** Actions on someone else's account. Who may act on whom: auth/policies.ts. */
 @Controller('users')
@@ -45,6 +60,18 @@ export class UsersController {
     body: z.infer<typeof resetPasswordSchema>,
   ) {
     await this.users.resetPassword(actor, id, body.newPassword);
+  }
+
+  @RequirePermission('charity.employees.grant')
+  @Put(':id/permissions')
+  @HttpCode(204)
+  async setPermissions(
+    @CurrentActor() actor: Actor,
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: employeePermissionsSchema })
+    body: z.infer<typeof employeePermissionsSchema>,
+  ) {
+    await this.users.setEmployeePermissions(actor, id, body.permissions);
   }
 
   @Authenticated()

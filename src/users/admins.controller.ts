@@ -11,7 +11,7 @@ import {
 import { z } from 'zod';
 import type { Actor } from '../auth/actor.js';
 import { CurrentActor, RequirePermission } from '../auth/decorators.js';
-import { GRANTABLE_PERMISSIONS } from '../auth/permissions.js';
+import { ADMIN_GRANTABLE } from '../auth/permissions.js';
 import { idParam } from '../common/fields.js';
 import { type PageQuery, pageSchema } from '../common/paging.js';
 import { AdminsService } from './admins.service.js';
@@ -19,7 +19,7 @@ import { newUserSchema } from './users.schemas.js';
 
 const permissionsSchema = z.object({
   permissions: z
-    .array(z.enum(GRANTABLE_PERMISSIONS))
+    .array(z.enum(ADMIN_GRANTABLE))
     .transform((list) => [...new Set(list)]),
 });
 const newAdminSchema = newUserSchema.extend(permissionsSchema.shape);

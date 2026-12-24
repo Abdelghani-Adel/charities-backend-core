@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   'users.reset_password',
   'charity.profile.manage',
   'charity.employees.manage',
+  /** Hands an employee what is otherwise the owner's: EMPLOYEE_GRANTABLE */
+  'charity.employees.grant',
   'audit.view',
   'indigents.search',
   'indigents.review',
@@ -32,8 +34,8 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** Admin permission sets as stored in the database → the permission they grant. */
-export const ADMIN_GRANT_TO_PERMISSION = {
+/** Grants as stored in the database → the permission they give. */
+export const GRANT_TO_PERMISSION = {
   [AdminPermissionKey.charities_manage]: 'charities.manage',
   [AdminPermissionKey.indigents_review]: 'indigents.review',
   [AdminPermissionKey.abuse_moderate]: 'abuse.moderate',
@@ -41,16 +43,34 @@ export const ADMIN_GRANT_TO_PERMISSION = {
   [AdminPermissionKey.reports_view_all]: 'reports.view_all',
   [AdminPermissionKey.users_reset_password]: 'users.reset_password',
   [AdminPermissionKey.audit_view]: 'audit.view',
+  [AdminPermissionKey.fundraising_manage]: 'fundraising.manage',
+  [AdminPermissionKey.distributions_manage]: 'distributions.manage',
 } as const satisfies Record<AdminPermissionKey, Permission>;
 
 export type GrantablePermission =
-  (typeof ADMIN_GRANT_TO_PERMISSION)[AdminPermissionKey];
-export const GRANTABLE_PERMISSIONS = Object.values(ADMIN_GRANT_TO_PERMISSION);
+  (typeof GRANT_TO_PERMISSION)[AdminPermissionKey];
+
+/**
+ * What an owner, or the super admin, can hand to one employee: all the owner
+ * has beyond an employee, except the accounts of the charity (user decision).
+ */
+export const EMPLOYEE_GRANTABLE = [
+  'fundraising.manage',
+  'distributions.manage',
+] as const satisfies readonly GrantablePermission[];
+export type EmployeeGrantable = (typeof EMPLOYEE_GRANTABLE)[number];
+const isForEmployees = (p: GrantablePermission): p is EmployeeGrantable =>
+  (EMPLOYEE_GRANTABLE as readonly GrantablePermission[]).includes(p);
+
+/** What the super admin can hand to an admin: everything else. */
+export const ADMIN_GRANTABLE = Object.values(GRANT_TO_PERMISSION).filter(
+  (p) => !isForEmployees(p),
+);
 
 /** The stored set behind a permission: the reverse of the map above. */
 export const grantFor = (permission: GrantablePermission) =>
   Object.values(AdminPermissionKey).find(
-    (key) => ADMIN_GRANT_TO_PERMISSION[key] === permission,
+    (key) => GRANT_TO_PERMISSION[key] === permission,
   )!;
 
 const CHARITY_OWNER: Permission[] = [
@@ -62,6 +82,7 @@ const CHARITY_OWNER: Permission[] = [
   'fundraising.contribute',
   'charity.profile.manage',
   'charity.employees.manage',
+  'charity.employees.grant',
   // Employees of their own charity only: canActOnUser
   'users.reset_password',
 ];
@@ -80,17 +101,20 @@ const CHARITY_ONLY: Permission[] = [
 ];
 const ADMIN_BASE: Permission[] = ['indigents.search', 'fundraising.contribute'];
 
-/** Everything a user may do, from their role and (for admins) the sets granted to them. */
+/** Everything a user may do, from their role and (for admins and employees) what was granted to them. */
 export function effectivePermissions(
   role: Role,
-  adminGrants: readonly AdminPermissionKey[] = [],
+  grants: readonly AdminPermissionKey[] = [],
 ): Set<Permission> {
+  const granted = grants.map((key) => GRANT_TO_PERMISSION[key]);
   switch (role) {
     case Role.super_admin:
       return new Set(PERMISSIONS.filter((p) => !CHARITY_ONLY.includes(p)));
     case Role.admin: {
-      const granted = adminGrants.map((g) => ADMIN_GRANT_TO_PERMISSION[g]);
-      const perms = new Set<Permission>([...ADMIN_BASE, ...granted]);
+      const perms = new Set<Permission>([
+        ...ADMIN_BASE,
+        ...granted.filter((p) => !isForEmployees(p)),
+      ]);
       // Managing charities includes their profile and their staff.
       if (perms.has('charities.manage')) {
         perms.add('charity.profile.manage');
@@ -101,6 +125,6 @@ export function effectivePermissions(
     case Role.charity_owner:
       return new Set(CHARITY_OWNER);
     case Role.charity_employee:
-      return new Set(CHARITY_EMPLOYEE);
+      return new Set([...CHARITY_EMPLOYEE, ...granted.filter(isForEmployees)]);
   }
 }

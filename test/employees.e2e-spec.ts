@@ -5,6 +5,7 @@ import {
   createTestApp,
   createUser,
   login,
+  loginSuperAdmin,
 } from './helpers.js';
 
 const newEmployee = () => ({
@@ -24,7 +25,7 @@ describe('Charity employees (e2e)', () => {
   });
 
   const send = (
-    method: 'get' | 'post' | 'patch',
+    method: 'get' | 'post' | 'patch' | 'put',
     path: string,
     cookie: string,
     body?: object,
@@ -199,5 +200,120 @@ describe('Charity employees (e2e)', () => {
       cookie,
       newEmployee(),
     ).expect(404);
+  });
+
+  describe('permissions of one employee', () => {
+    const ALL = ['fundraising.manage', 'distributions.manage'];
+    const grant = (id: string, cookie: string, permissions: string[]) =>
+      send('put', `/users/${id}/permissions`, cookie, { permissions });
+    const permissionsOf = async (cookie: string): Promise<string[]> =>
+      (await send('get', '/auth/me', cookie).expect(200)).body.permissions;
+
+    async function withEmployees() {
+      const mine = await ownerOfNewCharity();
+      const make = () =>
+        createUser(t.prisma, {
+          role: 'charity_employee',
+          charityId: mine.charity.id,
+        });
+      const employee = await make();
+      const colleague = await make();
+      return {
+        ...mine,
+        employee,
+        colleague,
+        theirs: await login(t, employee.username),
+      };
+    }
+    const newDistribution = async () => ({
+      name: 'كراتين',
+      date: new Date().toISOString().slice(0, 10),
+      categoryId: (await t.prisma.aidCategory.findFirstOrThrow()).id,
+      value: 1,
+      visibility: 'public',
+    });
+
+    it('lets an owner give and take them back, one employee at a time', async () => {
+      const { owner, cookie, users, employee, colleague, theirs } =
+        await withEmployees();
+      const body = await newDistribution();
+      await send('post', '/distributions', theirs, body).expect(403);
+
+      await grant(employee.id, cookie, ALL).expect(204);
+      await grant(employee.id, cookie, [...ALL, ...ALL]).expect(204); // no change, no entry
+      // Without signing in again
+      expect(await permissionsOf(theirs)).toEqual(expect.arrayContaining(ALL));
+      await send('post', '/distributions', theirs, body).expect(201);
+
+      const { items } = (await send('get', users, cookie).expect(200)).body;
+      const listed = new Map<string, string[]>(
+        items.map((u: { id: string; permissions: string[] }) => [
+          u.id,
+          u.permissions.toSorted(),
+        ]),
+      );
+      expect(listed.get(employee.id)).toEqual(ALL.toSorted());
+      expect(listed.get(colleague.id)).toEqual([]);
+      expect(listed.get(owner.id)).toEqual([]);
+
+      await grant(employee.id, cookie, ['fundraising.manage']).expect(204);
+      await send('post', '/distributions', theirs, body).expect(403);
+      expect(await permissionsOf(theirs)).toContain('fundraising.manage');
+
+      const entries = await t.prisma.auditLog.findMany({
+        where: { entityId: employee.id, action: 'user.permissions_changed' },
+        orderBy: { id: 'asc' },
+      });
+      expect(entries.map((e) => [e.actorId, e.after])).toEqual([
+        [owner.id, { permissions: ALL.toSorted() }],
+        [owner.id, { permissions: ['fundraising.manage'] }],
+      ]);
+    });
+
+    it('never hands over the accounts or anything of the platform', async () => {
+      const { cookie, users, employee, colleague, theirs } =
+        await withEmployees();
+      for (const permission of [
+        'charity.employees.manage',
+        'charity.employees.grant',
+        'users.reset_password',
+        'charities.manage',
+        'reports.view_all',
+      ])
+        await grant(employee.id, cookie, [permission]).expect(400);
+
+      await grant(employee.id, cookie, ALL).expect(204);
+      await send('get', users, theirs).expect(403);
+      await grant(employee.id, theirs, []).expect(403);
+      await grant(colleague.id, theirs, ALL).expect(403);
+    });
+
+    it('is for owners in their own charity, and the super admin in any', async () => {
+      const mine = await withEmployees();
+      const other = await withEmployees();
+      await grant(other.employee.id, mine.cookie, ALL).expect(404);
+      await grant(mine.owner.id, mine.cookie, ALL).expect(403);
+
+      const admin = await createUser(t.prisma, {
+        role: 'admin',
+        grants: ['charities_manage'],
+      });
+      const adminCookie = await login(t, admin.username);
+      await grant(mine.employee.id, adminCookie, ALL).expect(403);
+
+      const superAdmin = await loginSuperAdmin(t);
+      for (const { employee, theirs } of [mine, other]) {
+        await grant(employee.id, superAdmin, ALL).expect(204);
+        expect(await permissionsOf(theirs)).toEqual(
+          expect.arrayContaining(ALL),
+        );
+      }
+      await grant(mine.owner.id, superAdmin, ALL).expect(403);
+      await grant(admin.id, superAdmin, ALL).expect(403);
+      // Nor the other way round
+      await send('put', `/admins/${admin.id}/permissions`, superAdmin, {
+        permissions: ALL,
+      }).expect(400);
+    });
   });
 });

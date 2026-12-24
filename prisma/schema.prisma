@@ -22,7 +22,9 @@ enum Role {
   charity_employee
 }
 
-/// Permission sets the super admin grants to admins one by one.
+/// What can be granted to one person: to an admin by the super admin, and to a
+/// charity employee by their owner or the super admin. Which is for whom:
+/// src/auth/permissions.ts.
 enum AdminPermissionKey {
   charities_manage     @map("charities.manage")
   indigents_review     @map("indigents.review")
@@ -31,6 +33,8 @@ enum AdminPermissionKey {
   reports_view_all     @map("reports.view_all")
   users_reset_password @map("users.reset_password")
   audit_view           @map("audit.view")
+  fundraising_manage   @map("fundraising.manage")
+  distributions_manage @map("distributions.manage")
 }
 
 enum Language {
@@ -80,6 +84,7 @@ model User {
   @@map("users")
 }
 
+/// Granted to admins and to charity employees
 model AdminPermission {
   userId      String             @map("user_id") @db.Uuid
   permission  AdminPermissionKey

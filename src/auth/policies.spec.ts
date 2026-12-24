@@ -112,6 +112,23 @@ describe('canActOnUser', () => {
     ).toBe(false);
   });
 
+  it('lets owners and the super admin choose what an employee may do', () => {
+    const employee = target('charity_employee', 'A');
+    expect(canActOnUser(ownerA, employee, 'grant')).toBe(true);
+    expect(canActOnUser(superAdmin, employee, 'grant')).toBe(true);
+    expect(canActOnUser(charityAdmin, employee, 'grant')).toBe(false);
+    const trusted = actor('charity_employee', 'A', [
+      'fundraising_manage',
+      'distributions_manage',
+    ]);
+    expect(canActOnUser(trusted, employee, 'grant')).toBe(false);
+    expect(canActOnUser(ownerA, target('charity_employee', 'B'), 'grant')).toBe(
+      false,
+    );
+    for (const role of ['charity_owner', 'admin', 'super_admin'] as const)
+      expect(canActOnUser(superAdmin, target(role, 'A'), 'grant')).toBe(false);
+  });
+
   it('never lets users deactivate themselves', () => {
     expect(
       canActOnUser(superAdmin, target('admin', null, 'actor'), 'deactivate'),

@@ -1,4 +1,9 @@
-import { effectivePermissions, type Permission } from './permissions.js';
+import type { AdminPermissionKey } from '../generated/prisma/enums.js';
+import {
+  EMPLOYEE_GRANTABLE,
+  effectivePermissions,
+  type Permission,
+} from './permissions.js';
 
 /**
  * The permission matrix from documentations/02-roles-permissions.md, as far as
@@ -34,6 +39,10 @@ const matrix: Array<
   [
     'charity.employees.manage',
     { super: true, admin: 'grant', owner: true, employee: false },
+  ],
+  [
+    'charity.employees.grant',
+    { super: true, admin: false, owner: true, employee: false },
   ],
   [
     'audit.view',
@@ -107,6 +116,41 @@ describe('effectivePermissions', () => {
         'charity.employees.manage',
       ),
     ).toBe(true);
+  });
+
+  it('adds to an employee only what an owner may hand over', () => {
+    const extra = (grants: AdminPermissionKey[]) =>
+      [...effectivePermissions('charity_employee', grants)].filter(
+        (p) => !effectivePermissions('charity_employee').has(p),
+      );
+    expect(extra(['fundraising_manage'])).toEqual(['fundraising.manage']);
+    expect(extra(['distributions_manage'])).toEqual(['distributions.manage']);
+    expect(extra(['users_reset_password', 'charities_manage'])).toEqual([]);
+  });
+
+  it('leaves an owner nothing else to hand over but the accounts', () => {
+    const employee = effectivePermissions('charity_employee');
+    const ownerOnly = [...effectivePermissions('charity_owner')].filter(
+      (p) => !employee.has(p),
+    );
+    expect(ownerOnly.toSorted()).toEqual(
+      [
+        ...EMPLOYEE_GRANTABLE,
+        'charity.employees.grant',
+        'charity.employees.manage',
+        // No page or endpoint uses it yet
+        'charity.profile.manage',
+        'users.reset_password',
+      ].toSorted(),
+    );
+  });
+
+  it('ignores employee grants for admins', () => {
+    expect(
+      effectivePermissions('admin', ['fundraising_manage']).has(
+        'fundraising.manage',
+      ),
+    ).toBe(false);
   });
 
   it('ignores admin grants for non-admin roles', () => {
